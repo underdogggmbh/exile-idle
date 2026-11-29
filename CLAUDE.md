@@ -1,0 +1,55 @@
+# Exile Idle
+
+A mercenary company in a stronghold, fed by loot from Path of Exile 2. Battle Brothers style management with an
+RTS-style base, built in Godot 4.7 for two friends at a LAN party (Dec 12 to 14, 2026). Build deadline: Dec 11.
+The full design and build order are in `docs/DESIGN.md`. Read it before working on gameplay.
+
+## How the pieces fit
+
+- `tools/poe-hotkey/` (Go, Windows only): global Ctrl+B while PoE is focused, sends Ctrl+C, restores the clipboard,
+  forwards item text over localhost UDP 47811. Built into `bin/poe-hotkey.exe`, started by the game.
+- `scripts/autoload/item_bridge.gd`: starts the helper, receives items, parses them.
+- `scripts/items/`: `poe_item_parser.gd` reads PoE item text, `item_stats.gd` turns mods into stats
+  (PoE local vs global rules), `item_rules.gd` values items.
+- `scripts/company/`: fighters (`company_rules.gd`) and their derived combat stats (`fighter_stats.gd`).
+- `scripts/autoload/stronghold.gd`: the whole game state and save file. **Every change goes through
+  `Stronghold.apply(action)`** so the LAN host can own the state later. Never mutate `Stronghold.state` from UI code.
+- `scripts/stronghold/stronghold_rules.gd`: stronghold numbers (being reworked in phase 3).
+- `scripts/ui/`: screens built in code (no big .tscn files). `UiKit` and `Tiles` hold shared helpers, colors and
+  1-Bit Pack tile coordinates.
+
+## Commands
+
+Godot is not on PATH in cloud sessions; download the matching Linux build from the godotengine/godot releases.
+
+```
+godot --headless --path . --import                                  # after new class_name scripts or assets
+godot --headless --path . -s res://tests/test_item_parser.gd        # exit code = failed checks
+godot --headless --path . -s res://tests/test_fighters.gd
+godot --headless --path . -s res://tests/test_stronghold.gd
+xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
+  -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
+cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
+```
+
+Always wrap headless runs in `timeout`: a script error before `quit()` leaves Godot running forever.
+`--check-only` does not load autoloads, so "Identifier not found: Stronghold" there is not a real error.
+
+## Conventions
+
+- GDScript: values read from a Dictionary are untyped, so declare `var x: float = dict.key` instead of `:=`.
+- Tests use the real PoE2 items in `tests/fixtures/`. Add new real items there when a mod or class is missing.
+- Mods the game does not understand show as "no effect yet"; add common ones to `ItemStats.PATTERNS`.
+- Bump `Stronghold.SAVE_VERSION` when the save shape changes, and handle old saves in `_normalize` or reset them.
+- Items are re-read from their raw text on load, so parser fixes apply to items already in the armory.
+- Art: Kenney packs (CC0). Only curated sheets go in `assets/kenney/`; raw packs stay in the git-ignored
+  `assets/_incoming/`. Pick tiles by rendering the sheet with a grid first.
+- Player-facing text: plain, short, no em dashes.
+- Commit in small steps and push to `main`; the user pulls with GitHub Desktop.
+
+## Gamedev skills
+
+The `godot` and `disciplines` plugins from gamedev-skills/awesome-gamedev-agent-skills are installed.
+Use them when the work matches: `godot-multiplayer` for LAN co-op (two-instance test), `godot-export` for the
+Windows build, `godot-gdscript-headless-testing` and `godot-gdscript` for tests and compile checks,
+`godot-ui-control`, `godot-audio`, `godot-animation`, `save-systems`, `game-feel`, `game-ui-ux`, `procedural-gen`.
