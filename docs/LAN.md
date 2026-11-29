@@ -10,22 +10,26 @@ untouched, and comes back when it leaves.
    `ExileIdle.exe` (in the editor: Project, Export, Windows Desktop, Export Project; the editor offers to
    download the 4.7.1 export templates the first time) and copy that one file to both PCs. The Ctrl+B
    helper is packed inside it. Two different builds refuse each other with a clear message.
-2. Start the game on the host PC and click the gamepad in the top bar, then **Host this stronghold**.
+2. Start the game on the host PC and click **Play together** on the title screen (or the gamepad in the top
+   bar), then **Host this stronghold**.
    Windows asks whether the game may use the network: allow it, and tick **Public networks** too.
    LAN party networks are often marked public, and a blocked game is the most likely reason a join fails.
 3. On the other PC open the gamepad and join once, so Windows asks there too, while nobody is in PoE2.
 
 ## At the LAN
 
-- **Host:** gamepad, **Host this stronghold**. The box shows the address the friend can use. The gamepad
-  then shows an hourglass until the friend is in, then their name.
-- **Friend:** gamepad. The host's stronghold shows up under "Listening for strongholds"; click the green
-  **Join**. If nothing shows up (some networks block the call-out), type the host's address and click Join.
-- Pick your name in the box first: it goes on the items you send and on the news of what you do.
+- **Both:** type your name on the title screen first: it goes on the items you send and on the news of
+  what you do.
+- **Host:** **Play together**, then **Host this stronghold**. The box shows the address the friend can use.
+  The gamepad in the top bar then shows an hourglass until the friend is in, then their name.
+- **Friend:** **Play together** on the title screen. The host's stronghold shows up under "Listening for
+  strongholds"; click the green **Join**. If nothing shows up (some networks block the call-out), type the
+  host's address and click Join. The first time, the story plays before the stronghold opens.
 
-After that nothing needs doing. If either game restarts (a crash, a new build), it hosts or rejoins by
-itself. If the host goes away, the friend's gamepad shows a red "!" and the game keeps trying every few
-seconds; nothing changes on that screen meanwhile.
+After that nothing needs doing. If either game restarts (a crash, a new build), its title screen's green
+button is **Continue and host** or **Join (host) again**: one click picks the session up. If the host goes
+away, the friend's gamepad shows a red "!" and the game keeps trying every few seconds; nothing changes on
+that screen meanwhile.
 
 **Stop hosting**, **Leave** or **Play alone** in the box end it, also for the next start.
 

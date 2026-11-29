@@ -138,6 +138,12 @@ func _saves() -> void:
 	check("a saved opening keeps its start", copy.start, "shore")
 	check("and its ruins", int(copy.buildings.tavern.level), 0)
 	check("and its name", copy.name, "Driftwood")
+	# Starting over from the title: the news numbers go on, so this PC's "seen" marks still line up.
+	hold.state.next_news_id = 57
+	hold.start_new_game("Second Try")
+	check("a new stronghold from the title", hold.state.name, "Second Try")
+	check("its first news goes on from the old numbers", int(hold.state.news[0].id), 57)
+	check("and so does the next one", int(hold.state.next_news_id), 58)
 	var old: Dictionary = hold.new_state()
 	old.erase("start")
 	old.version = 8

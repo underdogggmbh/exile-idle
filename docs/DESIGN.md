@@ -45,6 +45,28 @@ Build deadline: Dec 11.
 
 Our game's progress follows PoE2 progress on purpose: better drops make stronger fighters.
 
+## The opening
+
+Like PoE starts you on a beach with nothing, a new stronghold starts from nothing. Every start opens on a
+title screen (your name, Continue, New stronghold, Play together, the story). A new stronghold plays the
+story in five pictures: exiled on a prison ship, the wreck and the drowned, a burned fort above the beach,
+the two worlds (PoE2 out there, Ctrl+B sends what you find home), and the road north to the Frost King.
+
+Then you have one castaway with nothing on, a camp, a burned tavern, a fallen barracks (three can sleep by
+the fire), 100 gold, a little food and no timber. The guide walks eight steps, each one needing the last:
+
+1. Ctrl+B an item in PoE2 (no item yet: take a plain club from the wreck).
+2. Equip it.
+3. Clear the drowned off the wreck: a one-fight place that never strikes back. Its hull gives the timber,
+   and a second castaway crawls out.
+4. Read the report.
+5. Rebuild the tavern with that timber, so people come looking for work.
+6. Hire a fighter (the first face is always one you can afford).
+7. Raid Millbrook Farm.
+8. Build a lumber camp. Then the goals start, the first being to rebuild the barracks.
+
+Saves from before the opening keep their old start and their old six steps.
+
 ## Core loop
 
 1. Recruit fighters at the tavern.
@@ -206,8 +228,10 @@ If something has to give, raids and the library go last.
 - LAN co-op (Nov 29): Play together in the top bar (the gamepad). Host this stronghold, or join one the
   game hears on the network (or by address). The host applies both players' actions; the joining PC mirrors
   the state and its own save waits untouched. Items and news carry who did them; item sounds play only for
-  the one who pressed Ctrl+B. After a restart the game hosts or rejoins by itself; a lost host is retried
-  every three seconds. Tested with two copies of the game (tests/coop_check.sh).
+  the one who pressed Ctrl+B. After a restart the title screen's green button hosts or rejoins again; a lost
+  host is retried every three seconds. Tested with two copies of the game (tests/coop_check.sh).
+- The opening (Nov 29): title screen, the story, the start from the shore (see The opening). The economy
+  sim plays from it: Outpost near hour 3, Castle near hour 10, Fortress near hour 19.
 - Polish pass (Nov 29): fights roll each enemy 20% stronger or weaker, so odds are graded instead of 0 or
   100%. The Marches moved up one tier. Raiders come at least one tier under your strongest taken place.
   Attacks have their own warning sound. Guide goals for a first orb, the market and the trophy hall.

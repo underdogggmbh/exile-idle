@@ -40,7 +40,8 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   Actions in `Stronghold`: `build`, `upgrade_building`, `cancel_build`, `demolish`, `assign_workers`, `treat`,
   `put_to_work`. `advance()` finishes constructions, runs production (fractions wait in `state.carry`) and
   infirmary healing. Tune pacing with `tests/test_economy.gd` (a simulated player over 30 hours).
-  `guide_rules.gd`: the six first steps, then goals that mix raids and keep upgrades, read from state.
+  `guide_rules.gd`: the first steps (eight from the shore, six for older saves), then goals that mix raids,
+  rebuilding and keep upgrades, read from state.
 - Phase 4: `scripts/items/item_craft.gd` (orbs, salvage; crafting stores `item.craft` and `rebuild()` replays it
   on the item freshly read from its PoE2 text). Actions `salvage`, `salvage_junk`, `craft`, `trade`,
   `display_trophy`, `send_expedition`. Market prices and trophy bonuses live in `stronghold_rules.gd`.
@@ -72,8 +73,18 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   after every change and once a second; the client's screens rebuild only when the host's did
   (`patch.changed`). News made by an action carries `by` (the player); item sounds and the jump to a new item
   happen only on the PC that sent it. Per-PC state never goes into `Stronghold.state`.
+- The opening (`docs/DESIGN.md`, The opening): `Stronghold.new_game(name)` starts from the shore (one castaway,
+  `StrongholdRules.RUINS` tavern and barracks at level 0, rebuilt through `upgrade_building` with costs[0];
+  `is_ruin`, `core_info` and `RUIN` say what a ruin does). The wreck (`LOCATIONS.shore`) is `harmless` (no
+  anger) and `once` (`Stronghold.cleared`); its first win brings a second castaway (`_survivor`). Action
+  `take_club` for players with no PoE2 item yet. `state.start` is "shore" or "classic" (older saves and the
+  plain `new_state()` that most tests use); `GuideRules.steps_for` picks the steps. Every start opens on
+  `scripts/ui/title_screen.gd` over main (`main.show_title`; screenshot runs turn it off), a new game plays
+  `story_intro.gd`, whose pictures `story_scene.gd` paints. On a first start the title holds saves back
+  (`Stronghold.hold_saves`). Co-op picks up after a restart from the title's green button (`Net.resume`).
 - `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen per
-  stronghold, player name, last host, whether this PC hosts or joins after a restart) and
+  stronghold, player name, last host and its name, whether this PC hosts or joins after a restart, the story
+  seen) and
   `scripts/autoload/sfx.gd` (a few quiet sounds, mapped from news kinds, silent during catch-up).
 - Test and screenshot runs (`-s`) never load or save the real save file.
 - `scripts/ui/`: screens built in code (no big .tscn files). Main layout: top bar, status strip, screen,
@@ -93,6 +104,7 @@ godot --headless --path . -s res://tests/test_economy.gd            # 30 simulat
 godot --headless --path . -s res://tests/test_item_parser.gd        # exit code = failed checks
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
+godot --headless --path . -s res://tests/test_opening.gd          # the start from the shore and its eight steps
 godot --headless --path . -s res://tests/test_war.gd              # prints win chance per location: check balance here
 godot --headless --path . -s res://tests/test_forge.gd            # orbs, salvage, market, trophies
 godot --headless --path . -s res://tests/test_library.gd          # gems, skills, supports, minions
@@ -102,6 +114,7 @@ tests/coop_check.sh /path/to/godot                                  # two copies
 godot --path . -- --host   /   godot --path . -- --join 127.0.0.1    # try co-op by hand (add --port=N)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
+#   ... -s res://tests/screenshot_opening.gd -- --out=/tmp/shots    # the title, the story and the first steps
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
 mkdir -p build/windows && godot --headless --export-release "Windows Desktop" build/windows/ExileIdle.exe   # one .exe
 ```
@@ -109,6 +122,8 @@ mkdir -p build/windows && godot --headless --export-release "Windows Desktop" bu
 Always wrap headless runs in `timeout`. Test files extend `tests/test_base.gd` and put their checks in
 `_run()`, which ends with `return true`; a runtime error then counts as a failure instead of hanging.
 `--check-only` does not load autoloads, so "Identifier not found: Stronghold" there is not a real error.
+Test scripts compile before the autoloads exist: a class that names an autoload (TitleScreen, StoryIntro,
+CoopPanel) is reached by path with `load()` from a test, as `tests/screenshot_opening.gd` does.
 
 ## Conventions
 

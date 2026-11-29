@@ -90,7 +90,11 @@ func _ready() -> void:
 func _on_title_closed(how: String) -> void:
 	match how:
 		"continue", "hosting":
-			_welcome_back()
+			# Straight past the naming (hosting on a first start): the story still comes first.
+			if not Settings.intro_seen and _fresh_from_shore():
+				_story("Begin")
+			else:
+				_welcome_back()
 		"new":
 			_on_tab("Company")
 			_story("Begin")
@@ -99,6 +103,12 @@ func _on_title_closed(how: String) -> void:
 			if not Settings.intro_seen:
 				_story("Join in")
 	_beacon.update.call_deferred()
+
+
+## A game from the shore where nothing happened yet.
+func _fresh_from_shore() -> bool:
+	var guide := GuideRules.current(Stronghold.state)
+	return GuideRules.from_shore(Stronghold.state) and guide.kind == "step" and int(guide.number) == 1
 
 
 ## The story in five pictures; the guide's first step waits behind it.
