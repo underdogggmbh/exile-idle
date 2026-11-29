@@ -146,6 +146,8 @@ const BUILDINGS := {
 ## Market: gold per unit before the hourly swing and the market's cut.
 const MARKET_BASE := {"provisions": 2.0, "timber": 3.0, "stone": 4.0, "iron": 8.0}
 const MARKET_LOT := 10
+## Gold per provision at the tavern kitchen.
+const KITCHEN_PRICE := 2
 ## What a unique on display gives the whole company, by what kind of item it is.
 const TROPHY_BONUS := {
 	"weapon": {"inc_damage": 4}, "armour": {"life_inc": 4}, "jewellery": {"rarity": 6, "all_res": 3},
@@ -469,11 +471,24 @@ static func sell_price(state: Dictionary, item: Dictionary) -> int:
 
 # --- Market and trophies ------------------------------------------------------
 
-## How a resource's price stands this hour: 0.7 (cheap) to 1.4 (dear). Same for every player.
+## How a resource's price stands this hour: 0.88 (cheap) to 1.12 (dear). Same for every player.
+## Narrow enough that buying cheap and selling dear never beats the market's cut.
+const MARKET_SWING := [0.88, 1.12]
+
+
 static func market_swing(state: Dictionary, key: String) -> float:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash("%s:%d" % [key, floori(float(state.clock) / 3600.0)])
-	return snappedf(rng.randf_range(0.7, 1.4), 0.01)
+	return snappedf(rng.randf_range(MARKET_SWING[0], MARKET_SWING[1]), 0.01)
+
+
+## [word, tone] for a price swing, so the screen never shows color alone.
+static func market_mood(swing: float) -> Array:
+	if swing <= 0.94:
+		return ["cheap", "good"]
+	if swing >= 1.06:
+		return ["dear", "warn"]
+	return ["normal", ""]
 
 
 ## Gold for one lot of 10, buying and selling, at the market's level. {} without a market.
@@ -483,8 +498,11 @@ static func market_prices(state: Dictionary, key: String) -> Dictionary:
 		return {}
 	var spread: float = info("market", market.level).spread
 	var each: float = MARKET_BASE[key] * market_swing(state, key)
-	return {"buy": ceili(each * (1.0 + spread) * MARKET_LOT), "sell": maxi(1, floori(each * (1.0 - spread) * MARKET_LOT)),
-		"swing": market_swing(state, key)}
+	var sell := maxi(1, floori(each * (1.0 - spread) * MARKET_LOT))
+	if key == "provisions":
+		# Never more than the tavern kitchen asks, so buying food there to sell here never pays.
+		sell = mini(sell, KITCHEN_PRICE * MARKET_LOT - 1)
+	return {"buy": ceili(each * (1.0 + spread) * MARKET_LOT), "sell": sell, "swing": market_swing(state, key)}
 
 
 static func market_minutes_left(state: Dictionary) -> float:

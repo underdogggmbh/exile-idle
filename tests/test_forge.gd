@@ -163,7 +163,20 @@ func _market_and_trophies() -> void:
 	check("sell two lots", hold.trade("timber", -2).ok, true)
 	check("items sell for more with a market", StrongholdRules.sell_price(s, s.armory[quill_id]) > price_before, true)
 	var swing := StrongholdRules.market_swing(s, "stone")
-	check("prices swing between 0.7 and 1.4", swing >= 0.7 and swing <= 1.4, true)
+	check("prices swing between 0.88 and 1.12", swing >= 0.88 and swing <= 1.12, true)
+	# Over a weekend, buying cheap and selling dear never beats the market's cut, at any market level.
+	for lvl in [1, 2, 3]:
+		s.buildings[StrongholdRules.single(s, "market").id].level = lvl
+		var best_profit := -999
+		for hour in 60:
+			s.clock = hour * 3600.0
+			var low: Dictionary = StrongholdRules.market_prices(s, "iron")
+			for later in range(hour, 60):
+				s.clock = later * 3600.0
+				best_profit = maxi(best_profit, int(StrongholdRules.market_prices(s, "iron").sell) - int(low.buy))
+		check("no buy low, sell high loop at market level %d" % lvl, best_profit <= 0, true)
+	check("provisions never sell for more than the kitchen asks",
+		int(StrongholdRules.market_prices(s, "provisions").sell) < StrongholdRules.KITCHEN_PRICE * StrongholdRules.MARKET_LOT, true)
 
 	check("no trophies without a hall", hold.display_trophy(quill_id, true).ok, false)
 	check("build a trophy hall", hold.build(1, "trophy_hall").ok, true)

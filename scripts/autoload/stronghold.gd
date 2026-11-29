@@ -31,7 +31,7 @@ const DOUBLE_PRESS_SECONDS := 15.0
 const STARTING_GOLD := 100.0
 const STARTING_RESOURCES := {"provisions": 60, "timber": 50, "stone": 0, "iron": 0}
 const STARTING_COMPANY := ["farmhand", "poacher", "witch"]
-const PROVISION_PRICE := 2
+const PROVISION_PRICE := StrongholdRules.KITCHEN_PRICE
 ## Fighters at home eat from the stores. Fighters on a raid eat what they packed.
 const FOOD_PER_FIGHTER_HOUR := 1.5
 ## Hungry fighters count as fed again at this many provisions. One news line per two hours at most.

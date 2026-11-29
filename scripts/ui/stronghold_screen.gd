@@ -23,6 +23,7 @@ var _flash_item := ""
 var _market_label: Label
 var _market_hour := -1
 var _raid_label: Label
+var _market_lots := 1
 var _skill_fighter := ""
 var _cutting := ""
 
@@ -904,15 +905,30 @@ static func _most_common(counts: Dictionary) -> String:
 func _market() -> void:
 	var state: Dictionary = Stronghold.state
 	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 6)
 	_body.add_child(head)
-	var heading := UiKit.tip(UiKit.heading("Trade in lots of %d" % StrongholdRules.MARKET_LOT), UiKit.TIPS.swing)
+	var heading := UiKit.tip(UiKit.heading("Trade"), UiKit.TIPS.swing)
 	heading.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(heading)
 	_market_label = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
+	_market_label.size_flags_vertical = SIZE_SHRINK_CENTER
 	head.add_child(_market_label)
 	_market_hour = floori(float(state.clock) / 3600.0)
+	# How much one click moves: one lot of 10, five lots, or ten.
+	var sizes := HBoxContainer.new()
+	sizes.add_theme_constant_override("separation", 4)
+	_body.add_child(sizes)
+	sizes.add_child(UiKit.label("Per click:", UiKit.SMALL, Tiles.TEXT_DIM))
+	var group := ButtonGroup.new()
+	for lots in [1, 5, 10]:
+		var b := UiKit.toggle("%d" % (lots * StrongholdRules.MARKET_LOT), group, func() -> void:
+			_market_lots = lots
+			refresh())
+		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		b.button_pressed = lots == _market_lots
+		sizes.add_child(b)
 	var cap := StrongholdRules.storage(state)
-	var lot := StrongholdRules.MARKET_LOT
+	var amount := _market_lots * StrongholdRules.MARKET_LOT
 	for key in StrongholdRules.MARKET_BASE:
 		var prices := StrongholdRules.market_prices(state, key)
 		var have := int(state.resources.get(key, 0))
@@ -926,43 +942,70 @@ func _market() -> void:
 		row.add_child(names)
 		names.add_child(UiKit.label(key.capitalize(), UiKit.BODY))
 		names.add_child(UiKit.label("%d / %d" % [have, cap], UiKit.SMALL, Tiles.WARN if have >= cap else Tiles.TEXT_DIM))
-		var swing: float = prices.swing
-		var word := "normal"
-		var color := Tiles.TEXT_DIM
-		if swing <= 0.85:
-			word = "cheap"
-			color = Tiles.GOOD
-		elif swing >= 1.2:
-			word = "dear"
-			color = Tiles.GOLD
-		var mood := UiKit.label(word, UiKit.BODY, color)
+		var mood_word: Array = StrongholdRules.market_mood(prices.swing)
+		var mood := UiKit.label(mood_word[0], UiKit.BODY, UiKit.tone_color(mood_word[1]) if mood_word[1] != "" else Tiles.TEXT_DIM)
 		mood.custom_minimum_size = Vector2(56, 0)
 		mood.size_flags_vertical = SIZE_SHRINK_CENTER
 		UiKit.tip(mood, UiKit.TIPS.swing)
 		row.add_child(mood)
-		var buy := UiKit.button("Buy for %d" % prices.buy, func() -> void: Stronghold.trade(key, 1))
+		var buy_price: int = prices.buy * _market_lots
+		var sell_price: int = prices.sell * _market_lots
+		var buy := UiKit.button("Buy for %d" % buy_price, func() -> void: Stronghold.trade(key, _market_lots))
 		buy.icon = Tiles.texture(Tiles.COIN)
 		buy.custom_minimum_size = Vector2(124, 0)
-		buy.tooltip_text = "Buy %d %s for %d gold." % [lot, key, prices.buy]
-		if state.gold < prices.buy:
+		buy.tooltip_text = "Buy %d %s for %d gold." % [amount, key, buy_price]
+		if state.gold < buy_price:
 			buy.disabled = true
-			buy.tooltip_text = "Not enough gold: %d %s cost %d." % [lot, key, prices.buy]
-		elif have + lot > cap:
+			buy.tooltip_text = "Not enough gold: %d %s cost %d." % [amount, key, buy_price]
+		elif have + amount > cap:
 			buy.disabled = true
-			buy.tooltip_text = "The stores are full. Upgrade the keep for more room."
+			buy.tooltip_text = "No room for %d more. Upgrade the keep for bigger stores." % amount
 		row.add_child(buy)
-		var sell := UiKit.button("Sell for %d" % prices.sell, func() -> void: Stronghold.trade(key, -1))
+		var sell := UiKit.button("Sell for %d" % sell_price, func() -> void: Stronghold.trade(key, -_market_lots))
 		sell.icon = Tiles.texture(Tiles.COIN)
 		sell.custom_minimum_size = Vector2(116, 0)
-		sell.tooltip_text = "Sell %d %s for %d gold." % [lot, key, prices.sell]
-		if have < lot:
+		sell.tooltip_text = "Sell %d %s for %d gold." % [amount, key, sell_price]
+		if have < amount:
 			sell.disabled = true
-			sell.tooltip_text = "You need at least %d %s to sell." % [lot, key]
+			sell.tooltip_text = "You need at least %d %s to sell." % [amount, key]
 		row.add_child(sell)
+	_needs_button()
 	var market := StrongholdRules.single(state, "market")
 	_body.add_child(_wrapped("Items you sell from the armory pay %d%% more while the market stands." %
 		roundi(StrongholdRules.info("market", market.level).items * 100.0), UiKit.SMALL, Tiles.TEXT_DIM))
 	_tick()
+
+
+## One click to buy what the keep's next upgrade still needs (gold aside).
+func _needs_button() -> void:
+	var state: Dictionary = Stronghold.state
+	var keep_level := StrongholdRules.keep_level(state)
+	if keep_level >= StrongholdRules.max_level("keep"):
+		return
+	var gap := StrongholdRules.missing(state, StrongholdRules.cost("keep", keep_level + 1))
+	gap.erase("gold")
+	if gap.is_empty():
+		return
+	var lots := {}
+	var price := 0
+	var words := PackedStringArray()
+	for key in gap:
+		if not StrongholdRules.MARKET_BASE.has(key):
+			continue
+		lots[key] = ceili(float(gap[key]) / StrongholdRules.MARKET_LOT)
+		price += int(StrongholdRules.market_prices(state, key).buy) * int(lots[key])
+		words.append("%d %s" % [int(lots[key]) * StrongholdRules.MARKET_LOT, key])
+	if lots.is_empty():
+		return
+	var stage: String = StrongholdRules.STAGES[keep_level]
+	var b := UiKit.button("Buy what the %s still needs: %s (%d gold)" % [stage, ", ".join(words), price], func() -> void:
+		for key in lots:
+			Stronghold.trade(key, int(lots[key])))
+	b.icon = Tiles.texture(Tiles.COIN)
+	b.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	b.disabled = state.gold < price
+	b.tooltip_text = "Not enough gold for all of it." if b.disabled else "Buys in lots of %d at today's prices." % StrongholdRules.MARKET_LOT
+	_body.add_child(b)
 
 
 # --- Trophy hall --------------------------------------------------------------

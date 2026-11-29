@@ -398,9 +398,8 @@ func _waystones() -> Array:
 
 func _build_expeditions() -> void:
 	var stones := _waystones()
-	var intro := UiKit.label("A PoE2 waystone from the stash opens one trip to far lands. Its tier sets how hard it is, "
-		+ "and its mods change the fight and the loot. The waystone is used up.", UiKit.SMALL, Tiles.TEXT_DIM)
-	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var intro := UiKit.label("One trip through a PoE2 waystone. The waystone is used up.", UiKit.SMALL, Tiles.TEXT_DIM)
+	UiKit.tip(intro, UiKit.TIPS.expedition)
 	_body.add_child(intro)
 	if StrongholdRules.level(Stronghold.state, "war_table") < Stronghold.EXPEDITION_WAR_TABLE:
 		_body.add_child(UiKit.label("Expeditions open with the war table at level %d." % Stronghold.EXPEDITION_WAR_TABLE, UiKit.BODY, Tiles.WARN))
@@ -427,7 +426,8 @@ func _build_expeditions() -> void:
 		b.add_theme_font_size_override("font_size", UiKit.SMALL)
 		list.add_child(b)
 
-	var trip := WorldRules.expedition(Stronghold.state.armory[_waystone])
+	var stone: Dictionary = Stronghold.state.armory[_waystone]
+	var trip := WorldRules.expedition(stone)
 	var title := HBoxContainer.new()
 	title.add_theme_constant_override("separation", 10)
 	_body.add_child(title)
@@ -437,30 +437,23 @@ func _build_expeditions() -> void:
 	titles.size_flags_horizontal = SIZE_EXPAND_FILL
 	title.add_child(titles)
 	titles.add_child(UiKit.short_label(trip.name, UiKit.LARGE))
-	titles.add_child(UiKit.label("Expedition tier %d" % trip.tier, UiKit.SMALL, Tiles.TEXT_DIM))
+	titles.add_child(UiKit.label("Expedition tier %d, from a tier %d waystone" % [trip.tier, int(stone.get("tier", 0))], UiKit.SMALL, Tiles.TEXT_DIM))
 	var diff := Stronghold.difficulty(trip)
 	title.add_child(UiKit.label(diff.word, UiKit.LARGE, UiKit.tone_color(diff.tone)))
 
-	_body.add_child(UiKit.heading("What the waystone does"))
+	# What the mods do, in one line; the mod texts are in the tooltip. Then the warband and Send, so the
+	# main action is visible without scrolling. Enemy details come last.
+	var effects := PackedStringArray()
+	var details := PackedStringArray()
 	for line in trip.lines:
-		var row := VBoxContainer.new()
-		row.add_theme_constant_override("separation", 0)
-		var mod := UiKit.label(line.text, UiKit.SMALL, Tiles.TEXT_DIM)
-		mod.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(mod)
-		var words: String = line.effect
-		var tone := Tiles.GOOD
-		if words.begins_with("no effect"):
-			tone = Tiles.TEXT_DIM
-		elif words.contains("enemies") and words.contains("loot"):
-			tone = Tiles.GOLD
-		elif words.begins_with("your") or words.begins_with("enemies"):
-			tone = Tiles.WARN
-		var effect := UiKit.label(words, UiKit.BODY, tone)
-		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(effect)
-		_body.add_child(row)
-
+		details.append("%s\n  %s" % [line.text, line.effect])
+		if not str(line.effect).begins_with("no effect") and not line.effect in effects:
+			effects.append(line.effect)
+	var summary := UiKit.label("The waystone: " + (", ".join(effects) if not effects.is_empty() else "no mods that change the trip") + ".",
+		UiKit.BODY, Tiles.TEXT)
+	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	UiKit.tip(summary, "\n".join(details) if not details.is_empty() else "No mods.")
+	_body.add_child(summary)
 	var loot_row := HFlowContainer.new()
 	loot_row.add_theme_constant_override("h_separation", 6)
 	_body.add_child(loot_row)
@@ -468,11 +461,11 @@ func _build_expeditions() -> void:
 	for key in trip.loot:
 		loot_row.add_child(UiKit.tip(Tiles.icon_rect(Tiles.RESOURCE_ICONS[key], 18), key.capitalize()))
 		loot_row.add_child(UiKit.label("~%d" % trip.loot[key], UiKit.BODY))
-	_body.add_child(UiKit.heading("Enemies"))
-	_build_enemy_info(trip)
 	var stone_id := _waystone
 	_build_warband(trip, true, "Send %s through the waystone", func(members: Array) -> bool:
 		return Stronghold.send_expedition(stone_id, members).get("ok", false))
+	_body.add_child(UiKit.heading("Enemies"))
+	_build_enemy_info(trip)
 
 
 # --- Reports ----------------------------------------------------------------------
