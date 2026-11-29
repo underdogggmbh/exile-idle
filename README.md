@@ -32,6 +32,11 @@ No hotkey? Ctrl+C an item in PoE2 and click **Paste item** in the game.
   PoE2 is not on.
 - The **Stronghold** tab is your base: click an empty plot to build a lumber camp, farm, quarry or infirmary,
   click a building to upgrade it or move workers. The keep's level decides plots, builders and storage.
+- Later buildings use more of your PoE2 loot: the **forge** uses your orbs on stored gear and salvages
+  spare gear into iron, the **market** trades resources at prices that change every hour, and the
+  **trophy hall** puts uniques and castle banners on display for a bonus to every fighter.
+- The **war table** has three regions; the next one opens with a war table upgrade and the castle of the
+  region before. Waystones from PoE2 maps open one-time **expeditions** (Expeditions tab).
 - Keys **1** to **4** switch tabs. **F8** cycles a test speed (x30, x300) so raids, healing and the tavern can
   be tried quickly.
 
@@ -65,6 +70,7 @@ godot --headless --path . -s res://tests/test_item_parser.gd
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
 godot --headless --path . -s res://tests/test_war.gd           # also prints win chances per location
+godot --headless --path . -s res://tests/test_forge.gd         # orbs, salvage, market, trophy hall
 godot --headless --path . -s res://tests/test_economy.gd       # 30 simulated hours, prints when each keep level lands
 ```
 

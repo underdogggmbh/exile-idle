@@ -38,9 +38,15 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   `put_to_work`. `advance()` finishes constructions, runs production (fractions wait in `state.carry`) and
   infirmary healing. Tune pacing with `tests/test_economy.gd` (a simulated player over 30 hours).
   `guide_rules.gd`: the six first steps, then goals that mix raids and keep upgrades, read from state.
+- Phase 4: `scripts/items/item_craft.gd` (orbs, salvage; crafting stores `item.craft` and `rebuild()` replays it
+  on the item freshly read from its PoE2 text). Actions `salvage`, `salvage_junk`, `craft`, `trade`,
+  `display_trophy`, `send_expedition`. Market prices and trophy bonuses live in `stronghold_rules.gd`.
+  Regions: `WorldRules.REGIONS`, `region_of()`; an expedition is a place Dictionary from
+  `WorldRules.expedition(waystone)`, stored on the run as `run.place`, so read run targets with
+  `WorldRules.run_place(run)`, never `LOCATIONS[run.location]`.
 - News: everything worth hearing about goes through `Stronghold._news(text, kind, link, action)` into
   `state.news`, never a passing toast. `link` says where clicking goes (`{"tab", "fighter", "location",
-  "reports"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
+  "reports", "expeditions", "building", "empty_plot"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
   `Stronghold.notice` is only for "why did my click do nothing" messages. `Stronghold.attention()` lists what
   waits for the player (status strip chips and tab badges).
 - `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen) and
@@ -64,6 +70,7 @@ godot --headless --path . -s res://tests/test_item_parser.gd        # exit code 
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
 godot --headless --path . -s res://tests/test_war.gd              # prints win chance per location: check balance here
+godot --headless --path . -s res://tests/test_forge.gd            # orbs, salvage, market, trophies
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .

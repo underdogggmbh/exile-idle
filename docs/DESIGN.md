@@ -62,7 +62,7 @@ Our game's progress follows PoE2 progress on purpose: better drops make stronger
 | Provisions | Farm, pillage, tavern kitchen | Fighters at home eat 1.5 per hour each, raids pack some |
 | Timber | Lumber camp, pillage | Construction |
 | Stone | Quarry, pillage | Construction, walls |
-| Iron | Salvaging PoE2 items, pillage | Repairs, forge, upgrades |
+| Iron | Salvaging PoE2 items, pillage, market | Forge, trophy hall and later upgrades |
 | Renown | Victories, trophies | Better recruits, unlocks |
 
 ## Fighters
@@ -106,7 +106,7 @@ the keep decides how many plots exist. Production buildings can be built more th
 | Tavern | Recruiting | Candidate pool refreshes every hour; renown brings veterans; captives show up as cheap hires |
 | Barracks | Beds, wages, training | Idle fighters drill Str, Dex or Int for XP; morale depends on pay and food |
 | Armory | Every PoE2 item lands here | Equip, compare, flagged upgrades; gear wears down on runs |
-| Forge | Salvage, repair, craft | Junk to iron, repair wear, use PoE2 orbs (Transmute to Vaal) on stored gear; upgrades unlock orbs |
+| Forge | Salvage, craft | Junk to iron, use PoE2 orbs (Transmute to Vaal) on stored gear; upgrades unlock orbs |
 | War Table | World map and runs | Scout, plan warbands and formations, send, collect; upgrades add parallel warbands and reach; waystone expeditions |
 | Infirmary | Wounds | Beds heal over time; PoE2 flasks become medicine that speeds it up |
 | Farm | Provisions | Workers make food; runs and upkeep eat it |
@@ -140,7 +140,7 @@ Every change already goes through `Stronghold.apply()`, so the host can own the 
 2. Tavern, barracks, war table, pillage runs, combat
    - Phase 2.5 (done): UX polish for the second screen from `docs/UX_REVIEW.md`
 3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary (done)
-4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions
+4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions (done)
 5. Walls and raids, library, LAN co-op
 6. Dec 11: test with real 1.0 items, build the .exe
 
@@ -173,6 +173,18 @@ If something has to give, raids and the library go last.
   upgrade, captives can be put to work. Fighters at home eat provisions; running out makes them hungry.
   Pacing (simulated player, tests/test_economy.gd): Outpost in the first hour, Castle around hour 10,
   Fortress around hour 18.
+- Phase 4 (Nov 29): the forge uses real PoE2 orbs from the stash on stored gear (Transmutation, Augmentation,
+  Regal, Alchemy at level 1; Exalted, Chaos, Annulment and Essences at 2; Divine and Vaal at 3). Crafted
+  mods change the item's real numbers (local damage and defences) and are replayed on load. Salvage turns
+  gear into iron, one click for everything spare (flasks stay as medicine). Currency of the same name
+  stacks in the stash. The market trades lots of 10 at prices that swing every hour (cheap / dear) and
+  pays more for sold items. The trophy hall puts uniques on display (bonus by item kind) and hangs the
+  banner of every castle taken; both help every fighter. Regions 2 and 3: the Ashen Marches (tier 6 to 10,
+  opens with war table 2 and Redcliff taken) and the Frostspire Peaks (tier 10 to 14, war table 3 and
+  Blackfort), with new enemies and region tabs on the war table. Waystones become one-time expeditions
+  (war table 2): tier 4 + 60% of the waystone tier, pack size and rarity mods add loot, monster mods and
+  curses make the fight harder. Balance check with the sample items: wins up to tier 6 and the easier
+  places of the Marches; castles and the Peaks need real map gear (final pass on Dec 11).
 
 ## Parked ideas
 
