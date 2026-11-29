@@ -1790,6 +1790,7 @@ func _craft(item_id: String, orb_id: String) -> Dictionary:
 			fresh[key] = item[key]
 	var power_before: int = stats_of(owner).power if owner != "" else 0
 	var said := ItemCraft.apply(fresh, orb, _rng)
+	var power_after := 0
 	fresh.version = int(item.get("version", 1)) + 1
 	fresh.value = ItemRules.value_of(fresh)
 	state.armory[item_id] = fresh
@@ -1800,7 +1801,7 @@ func _craft(item_id: String, orb_id: String) -> Dictionary:
 	var link := {"tab": "Company"}
 	var action := {}
 	if owner != "":
-		var power_after: int = stats_of(owner).power
+		power_after = stats_of(owner).power
 		text += " %s: %s power." % [_first(state.fighters[owner].name), UiKit.percent_change(power_before, power_after)]
 		link = {"tab": "Company", "fighter": owner}
 	else:
@@ -1812,7 +1813,7 @@ func _craft(item_id: String, orb_id: String) -> Dictionary:
 			link = {"tab": "Company", "fighter": upgrade.fighter}
 			action = {"label": "Equip on %s" % who, "type": "equip", "fighter": upgrade.fighter, "item": item_id, "slot": upgrade.slot}
 	_news(text, "built", link, action)
-	return {"ok": true, "result": said}
+	return {"ok": true, "result": said, "owner": owner, "before": power_before, "after": power_after}
 
 
 ## Takes one from a stack, removing the item when it was the last.

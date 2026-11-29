@@ -2,7 +2,8 @@ class_name Beacon
 extends Control
 ## The guide's "do this next": gold corner brackets around the exact control to click, with a gold arrow
 ## that bobs for two seconds and then holds still. It never covers or blocks anything (mouse ignored), and it
-## only redraws when the target moves, checked once a second, so PoE2 keeps its frames.
+## only redraws when the target moves, checked once a second (and once more right after it moved), so PoE2
+## keeps its frames.
 ## Main gives it a provider: a Callable that returns the target's rect on screen, or an empty Rect2 for none.
 
 const BOB_SECONDS := 2.0
@@ -35,6 +36,9 @@ func update() -> void:
 		return
 	var moved_far := not _rect.has_area() or _rect.get_center().distance_to(rect.get_center()) > 40.0
 	_rect = rect
+	# A target in a fresh panel can still move while its containers settle: look once more shortly after.
+	if is_inside_tree():
+		get_tree().create_timer(0.15).timeout.connect(update)
 	if moved_far and rect.has_area():
 		_bob = BOB_SECONDS
 		set_process(true)

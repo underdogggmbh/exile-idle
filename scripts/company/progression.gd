@@ -96,7 +96,7 @@ static func make_wound(serious: bool, clock: float, recovery: float, rng: Random
 	var pick: Array = table[rng.randi() % table.size()]
 	var minutes: float = pick[2] * rng.randf_range(0.8, 1.3)
 	minutes /= 1.0 + recovery / 100.0
-	return {"name": pick[0], "stats": pick[1], "until": clock + minutes * 60.0, "serious": serious}
+	return {"name": pick[0], "stats": pick[1], "start": clock, "until": clock + minutes * 60.0, "serious": serious}
 
 
 static func _merge(into: Dictionary, add: Dictionary) -> void:

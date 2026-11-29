@@ -142,7 +142,7 @@ func _process(_delta: float) -> bool:
 			_hold.build(4, "lumber_camp")
 			_hold.advance(60.0)
 			var farmhand: Dictionary = s.fighters[_fighter("farmhand")]
-			farmhand.wound = {"name": "Broken arm", "until": s.clock + 3.0 * 3600.0}
+			farmhand.wound = {"name": "Broken arm", "start": s.clock - 3600.0, "until": s.clock + 3.0 * 3600.0}
 			_main.go({"tab": "Stronghold", "building": "p3"})
 		280:
 			_shot("12_castle.png")
@@ -205,6 +205,11 @@ func _process(_delta: float) -> bool:
 			_shot("20_library.png")
 			var s: Dictionary = _hold.state
 			s.raid.last = 0.0
+			s.raid.threat = {"hideout": 38.0, "ashford": 21.0, "millbrook": 9.0}
+			_main.go({"tab": "Stronghold", "building": "walls"})
+		460:
+			_shot("20b_rivals.png")
+			var s: Dictionary = _hold.state
 			s.raid.threat = {"hideout": 150.0}
 			_hold.advance(60.0)
 			_main.go({"tab": "Stronghold", "building": "walls"})

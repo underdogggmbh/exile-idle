@@ -34,6 +34,18 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   faces in the warband. Reports store `enemies`, `killed`, `taken_by_type` and `advice` (Combat's advice as
   numbers) and draw them; old reports keep their sentences. Tavern cards have faces, attribute bars, trait
   arrows and price buttons. Words at rest on the Company tab: 197 before wave 0, 74 now.
+- **Wave 4b done:** S2 to S6, S8, D3, D4, K4, K9. `StrongholdRules.effect_stats(kind, level)` gives each
+  building's effects as icon, value and tooltip; panels show now vs next (old value, chevron, new value in
+  gold), the price as cost chips, and what blocks it as icons (`_blocks`: padlock and keep stage, a busy
+  builder with the time until one is free, "~20m" until the stores can pay). The overview is a ledger (net
+  gold per hour, store bars with rates, figures for workers and builders, the walls and the rivals' mood).
+  The build list is a palette of tiles; worker places are figures to click. Patients, the drill master and
+  constructions are rows of icons. The raid card is a face-off (raiders vs walls and faces, 10 pips, Pay
+  green only when the walls fall, a split shield with what a break-in costs). Anger is a fuse burning to a
+  bomb, a stretch per angry place. The forge keeps a result card (mod pips, what the orb did, the power
+  change or "Equip on X", the next orbs one click each); salvage reads "[anvil] 2 spare > [iron] +9".
+  Wounds now store `start`, so healing shows as a ring. Words at rest on the stronghold overview: 115
+  before wave 0, 24 now; the build list 45.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

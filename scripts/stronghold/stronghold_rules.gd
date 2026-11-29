@@ -486,6 +486,85 @@ static func effect_text(kind: String, lvl: int) -> String:
 	return ""
 
 
+## What a building does at a level as icons and numbers, for the panel's now and next, the map's hover and
+## the build list: [{"key", "icon", "value", "num", "tip"}]. num compares levels; value is what shows.
+static func effect_stats(kind: String, lvl: int) -> Array:
+	if lvl <= 0:
+		return []
+	var d := info(kind, lvl)
+	var out: Array = []
+	var add := func(key: String, cell: Vector2i, value: String, num: float, tip: String) -> void:
+		out.append({"key": key, "icon": cell, "value": value, "num": num, "tip": tip})
+	match kind:
+		"keep":
+			add.call("plots", Tiles.PLUS, str(d.plots), float(d.plots), "Plots to build on")
+			add.call("builders", Tiles.BUILDER, str(d.builders), float(d.builders), "Builders: each works on one construction at a time")
+			add.call("storage", Vector2i(14, 16), str(d.storage), float(d.storage), "Storage for each resource")
+			add.call("income", Tiles.COIN, "+%d/h" % int(d.income), float(d.income), "Gold per hour from the keep")
+		"barracks":
+			add.call("beds", Tiles.BED, str(d.beds), float(d.beds), "Beds: one fighter each")
+			add.call("drill", Tiles.LEVEL_UP, "%d%%" % roundi(d.drill * 100.0), float(d.drill), "Fighters at home drill for XP at this speed")
+		"tavern":
+			add.call("faces", Tiles.PERSON, str(d.faces), float(d.faces), "New faces each time")
+			add.call("refresh", Tiles.TIME, "%dm" % int(d.refresh), -float(d.refresh), "New faces every %d minutes" % int(d.refresh))
+			if float(d.veterans) > 0.0:
+				add.call("veterans", Tiles.LEVEL_UP, "%d%%" % roundi(float(d.veterans) * 100.0), float(d.veterans), "Some recruits are veterans with a few levels")
+		"war_table":
+			add.call("warbands", Tiles.WARBAND, str(d.warbands), float(d.warbands), "Warbands out at once")
+			if float(d.scout) < 1.0:
+				add.call("scout", Vector2i(37, 11), "-%d%%" % roundi((1.0 - float(d.scout)) * 100.0), 1.0 - float(d.scout), "Scouting costs less")
+			if lvl >= 2:
+				add.call("expeditions", Tiles.WAYSTONE, "yes", 1.0, "Waystone expeditions")
+				add.call("regions", Tiles.SIGNPOST, str(lvl), float(lvl), "Regions you can reach (each also needs the castle before it)")
+		"infirmary":
+			add.call("beds", Tiles.BED, str(d.beds), float(d.beds), "Beds for wounded fighters")
+			add.call("speed", Tiles.HEALING, "x%s" % String.num(float(d.speed), 1).trim_suffix(".0"), float(d.speed), "Wounds heal this much faster in a bed")
+		"forge":
+			add.call("salvage", Tiles.IRON, "%d%%" % roundi(d.salvage * 100.0), float(d.salvage), "Iron from salvaging gear")
+			var kinds := [4, 8, 10]
+			add.call("orbs", Tiles.ORB_ICONS.chaos, str(kinds[clampi(int(d.orbs), 1, 3) - 1]), float(d.orbs), "Kinds of PoE2 orbs the forge can use")
+		"market":
+			add.call("cut", Tiles.COIN, "-%d%%" % roundi(d.spread * 100.0), -float(d.spread), "The market's cut on trades")
+			add.call("items", Tiles.LOOT, "+%d%%" % roundi(d.items * 100.0), float(d.items), "Items sell for more")
+		"trophy_hall":
+			add.call("slots", Vector2i(40, 16), str(d.slots), float(d.slots), "Places for uniques on display")
+		"library":
+			add.call("supports", Tiles.PLUS, str(d.supports), float(d.supports), "Support gems each skill holds")
+		"walls":
+			add.call("gate", Tiles.SHIELD, str(d.gate), float(d.gate), "The gate's life")
+			add.call("armour", Vector2i(38, 4), str(d.armour), float(d.armour), "The gate's armour")
+			add.call("warning", Tiles.TIME, "%dm" % int(d.warning), float(d.warning), "Raiders are seen this many minutes ahead")
+			if d.watchtower:
+				add.call("watchtower", Vector2i(37, 11), "yes", 1.0, "A watchtower shows how strong raiders are")
+			if float(d.archers) > 0.0:
+				add.call("archers", Vector2i(38, 6), "%d/s" % roundi(d.archers), float(d.archers), "Archers on the walls: damage per second")
+	if BUILDINGS[kind].has("makes"):
+		var makes: String = BUILDINGS[kind].makes
+		add.call("slots", Tiles.WORKER, str(d.slots), float(d.slots), "Worker places")
+		var rate := float(BUILDINGS[kind].rate) * float(d.mult)
+		add.call("rate", Tiles.RESOURCE_ICONS[makes], "+%s/h" % String.num(rate, 1).trim_suffix(".0"), rate,
+			"%s per hour from each worker" % makes.capitalize())
+	return out
+
+
+## About how many minutes until the stronghold can pay a price from its income and production alone.
+## INF when something it lacks never comes in by itself.
+static func minutes_to_afford(state: Dictionary, price: Dictionary) -> float:
+	var gap := missing(state, price)
+	var made := production_per_hour(state)
+	var worst := 0.0
+	for key in gap:
+		var rate := 0.0
+		if key == "gold":
+			rate = gold_per_hour(state)
+		else:
+			rate = float(made.get(key, 0.0))
+		if rate <= 0.0:
+			return INF
+		worst = maxf(worst, float(gap[key]) / rate * 60.0)
+	return worst
+
+
 ## What selling an item pays. A market adds its share on top.
 static func sell_price(state: Dictionary, item: Dictionary) -> int:
 	var bonus := 0.0
