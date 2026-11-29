@@ -80,7 +80,7 @@ var _pending := {}
 
 func _ready() -> void:
 	_rng.randomize()
-	local_player = _own_name()
+	local_player = own_name()
 	if _test_run or not load_game():
 		state = new_state()
 
@@ -434,7 +434,7 @@ func leave_mirror() -> void:
 	net_role = "solo"
 	forward_action = Callable()
 	_pending.clear()
-	local_player = _own_name()
+	local_player = own_name()
 	if _test_run or not load_game():
 		state = new_state()
 	_difficulty_cache.clear()
@@ -2676,7 +2676,7 @@ func _fingerprint(item: Dictionary) -> String:
 
 ## This PC's player name from Settings, else the PC's user name. Settings is found through the tree, because
 ## tests load this script before the autoloads exist.
-func _own_name() -> String:
+func own_name() -> String:
 	var tree := Engine.get_main_loop() as SceneTree
 	var settings: Node = tree.root.get_node_or_null("Settings") if tree != null else null
 	var chosen := str(settings.get("player_name")) if settings != null else ""

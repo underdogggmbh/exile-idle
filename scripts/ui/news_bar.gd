@@ -119,6 +119,12 @@ static func action_possible(action: Dictionary) -> bool:
 	return false
 
 
+## In co-op: the other player's name when they did this, else "".
+static func other_player(entry: Dictionary) -> String:
+	var by := str(entry.get("by", ""))
+	return by if by != "" and by != Stronghold.local_player and Net.status != "solo" else ""
+
+
 ## Runs a news action and says what happened.
 static func run_action(action: Dictionary, bar: NewsBar) -> void:
 	Stronghold.when_done(Stronghold.apply(action), func(result: Dictionary) -> void:
@@ -208,10 +214,13 @@ func _refresh() -> void:
 			_shown = top
 			var parts: Array = _shown.get("parts", [])
 			_lead.add_child(UiKit.dot(UiKit.tone_color(KIND_TONES.get(_shown.kind, "info"))))
+			var who := other_player(_shown)
 			if parts.is_empty():
-				_text.text = _shown.text
+				_text.text = ("%s: " % who if who != "" else "") + str(_shown.text)
 			else:
 				_text.visible = false
+				if who != "":
+					_line.add_child(UiKit.icon_text(Tiles.PERSON, who, Tiles.GOLD, 16, UiKit.SMALL, "%s did this." % who, Tiles.GOLD))
 				_line.add_child(parts_row(parts))
 			holder.tooltip_text = str(_shown.text) + "\n\nClick to go there."
 			_age.text = _age_text(_shown)

@@ -1,7 +1,7 @@
 class_name TopBar
 extends PanelContainer
-## The strip across the top: gold and the resources, the tabs with their badges, the Ctrl+B key, the paste
-## button and the sound. The counters carry their own warnings: a thin bar under each resource shows how full
+## The strip across the top: gold and the resources, the tabs with their badges, Play together (LAN co-op),
+## the Ctrl+B key, the paste button and the sound. The counters carry their own warnings: a thin bar under each resource shows how full
 ## the store is (orange with a tick when full), a red "!" means unpaid wages or hunger, an hourglass means it
 ## runs out within the hour. Clicking a counter goes where it can be fixed.
 
@@ -25,6 +25,7 @@ var _speed: Label
 var _keycap: PanelContainer
 var _key_light: TextureRect
 var _mute: Button
+var _coop: HBoxContainer
 var _volume: HSlider
 var _tab_buttons := {}
 var _badges := {}
@@ -38,7 +39,7 @@ func _ready() -> void:
 		margin.add_theme_constant_override("margin_" + side, 14)
 	add_child(margin)
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 6)
 	margin.add_child(row)
 
 	_add_counter(row, "gold", Tiles.COIN, UiKit.LARGE, Tiles.GOLD, 64)
@@ -52,7 +53,7 @@ func _ready() -> void:
 	var group := ButtonGroup.new()
 	for tab in TABS:
 		var b := UiKit.toggle(tab, group, func() -> void: _choose(tab))
-		b.custom_minimum_size = Vector2(108, 38)
+		b.custom_minimum_size = Vector2(100, 38)
 		b.size_flags_vertical = SIZE_SHRINK_CENTER
 		b.tooltip_text = "Key %d" % (TABS.find(tab) + 1)
 		row.add_child(b)
@@ -66,6 +67,9 @@ func _ready() -> void:
 	_speed = UiKit.label("", UiKit.SMALL, Tiles.WARN)
 	UiKit.tip(_speed, "Test speed. Press F8 to change.")
 	row.add_child(_speed)
+	_coop = HBoxContainer.new()
+	_coop.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(_coop)
 	row.add_child(_make_keycap())
 	var paste := UiKit.button("Paste item", _on_paste)
 	paste.tooltip_text = "Copy an item in PoE2 with Ctrl+C, then click here. Does the same as %s." % ItemBridge.hotkey
@@ -83,7 +87,7 @@ func _ready() -> void:
 	_volume.min_value = 0.0
 	_volume.max_value = 1.0
 	_volume.step = 0.05
-	_volume.custom_minimum_size = Vector2(70, 0)
+	_volume.custom_minimum_size = Vector2(54, 0)
 	_volume.size_flags_vertical = SIZE_SHRINK_CENTER
 	_volume.focus_mode = FOCUS_NONE
 	_volume.tooltip_text = "Volume"
@@ -99,6 +103,8 @@ func _ready() -> void:
 	ItemBridge.item_received.connect(func(_item: Dictionary) -> void: press_keycap())
 	ItemBridge.item_missed.connect(miss_keycap)
 	Settings.sound_changed.connect(_refresh_sound)
+	Net.status_changed.connect(_refresh_coop)
+	_refresh_coop()
 	_refresh()
 	_refresh_helper()
 
@@ -271,6 +277,40 @@ func _set_badge(tab: String, count: int, bad: bool) -> void:
 	badge.grow_horizontal = GROW_DIRECTION_BEGIN
 	_tab_buttons[tab].add_child(badge)
 	_badges[tab] = badge
+
+
+# --- Play together -------------------------------------------------------------
+
+## The gamepad button: alone it is just the icon; hosting it shows who is here (or an hourglass while
+## nobody is), joined it shows whose stronghold this is, and a red "!" while the host is gone.
+func _refresh_coop() -> void:
+	UiKit.clear(_coop)
+	var parts: Array = [Tiles.COOP]
+	var tip := "Play together: host this stronghold for a friend on the LAN, or join theirs."
+	match Net.status:
+		"hosting":
+			if Net.friends.is_empty():
+				parts.append(UiKit.icon(Tiles.TIME, 14, "", Tiles.GOLD))
+				tip = "Hosting. Waiting for your friend to join at %s." % ", ".join(Net.my_addresses())
+			else:
+				parts.append(UiKit.label(_short(", ".join(PackedStringArray(Net.friends.values()))), UiKit.SMALL, Tiles.GOOD))
+				tip = "Hosting: %s here." % ", ".join(PackedStringArray(Net.friends.values()))
+		"joining":
+			parts.append(UiKit.icon(Tiles.TIME, 14, "", Tiles.GOLD))
+			tip = "Joining %s." % Net.address
+		"joined":
+			parts.append(UiKit.label(_short(Net.host_name), UiKit.SMALL, Tiles.GOOD))
+			tip = "On %s's stronghold. Everything you do happens there." % Net.host_name
+		"lost":
+			parts.append(UiKit.label("!", UiKit.BODY, Tiles.BAD))
+			tip = "%s's stronghold is gone. Trying again every few seconds." % Net.host_name
+	var b := UiKit.rich_button(parts, func() -> void: CoopPanel.open(self), "QuietButton")
+	b.tooltip_text = tip + "\nClick for Play together."
+	_coop.add_child(b)
+
+
+static func _short(text: String) -> String:
+	return text if text.length() <= 10 else text.left(9) + "."
 
 
 # --- The Ctrl+B key ------------------------------------------------------------

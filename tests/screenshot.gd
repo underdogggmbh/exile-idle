@@ -15,6 +15,7 @@ var _out := "user://"
 var _check := false
 var _layout: Array = []
 var _hold: Node
+var _net: Node
 var _bridge: Node
 var _settings: Node
 var _main: Node
@@ -31,6 +32,7 @@ func _initialize() -> void:
 		if arg == "--check":
 			_check = true
 	_hold = root.get_node("Stronghold")
+	_net = root.get_node("Net")
 	_bridge = root.get_node("ItemBridge")
 	_settings = root.get_node("Settings")
 	_settings.guide_hidden = false
@@ -238,9 +240,45 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Stronghold", "building": "walls"})
 		510:
 			_shot("23_last_attack.png")
+			# Play together: a stronghold heard on the network, then hosting, then this PC joined to Ari's.
+			_net.found = {"192.168.1.20": {"name": "Ari", "stronghold": "Ash Hollow", "friends": 0, "same_build": true,
+				"seen": Time.get_ticks_msec() / 1000.0 + 1000.0}}
+			_main.go({"tab": "Company"})
+			load("res://scripts/ui/coop_panel.gd").open(_main)
+		525:
+			_shot("24_play_together.png")
+			_close_modals()
+			_net.found = {}
+			_net.port = 47931
+			_net.host()
+			load("res://scripts/ui/coop_panel.gd").open(_main)
+		540:
+			_shot("25_hosting.png")
+			_close_modals()
+			_net.leave()
+			_net.status = "joined"
+			_net.host_name = "Ari"
+			_net.status_changed.emit()
+			_hold.state.news[0].by = "Ari"
+			_hold.changed.emit()
+		555:
+			_shot("26_joined.png")
+			_net.status = "solo"
+			_net.host_name = ""
+			_net.status_changed.emit()
 			_report_layout()
 			return true
 	return false
+
+
+func _close_modals() -> void:
+	for node in _main.get_tree().get_nodes_in_group("modal_host"):
+		for child in node.get_children():
+			if child is Modal:
+				child.queue_free()
+	for child in _main.get_children():
+		if child is Modal:
+			child.queue_free()
 
 
 func _fighter(background: String) -> String:

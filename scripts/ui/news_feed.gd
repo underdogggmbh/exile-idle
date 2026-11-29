@@ -119,7 +119,9 @@ func _row(entry: Dictionary) -> Control:
 		if not unread:
 			icons.modulate = Color(1, 1, 1, 0.7)
 		text.add_child(icons)
-	text.add_child(UiKit.label(NewsBar._age_text(entry) + ("   new" if unread else ""), UiKit.SMALL, Tiles.GOLD if unread else Tiles.TEXT_DIM))
+	var who := NewsBar.other_player(entry)
+	text.add_child(UiKit.label(NewsBar._age_text(entry) + (", %s" % who if who != "" else "") + ("   new" if unread else ""), UiKit.SMALL,
+		Tiles.GOLD if unread else Tiles.TEXT_DIM))
 	var action: Dictionary = entry.get("action", {})
 	if not action.is_empty() and NewsBar.action_possible(action):
 		var b := UiKit.button(action.label, func() -> void: NewsBar.run_action(action, bar))

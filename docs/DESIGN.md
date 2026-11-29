@@ -129,10 +129,11 @@ the keep decides how many plots exist. Production buildings can be built more th
 | Uniques | Gear with their effects, or trophies |
 | Anything unwanted | Salvage for iron, or sell |
 
-## Multiplayer (last)
+## Multiplayer
 
 One PC hosts, the other joins over the LAN. One shared stronghold, one company, both send items and both play.
-Every change already goes through `Stronghold.apply()`, so the host can own the state.
+Every change goes through `Stronghold.apply()`, so the host owns the state: the joining PC sends its actions
+and shows a mirror the host keeps up to date. How to start it at the LAN: `docs/LAN.md`.
 
 ## Build order
 
@@ -141,7 +142,7 @@ Every change already goes through `Stronghold.apply()`, so the host can own the 
    - Phase 2.5 (done): UX polish for the second screen from `docs/UX_REVIEW.md`
 3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary (done)
 4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions (done)
-5. Walls and raids, library (done); LAN co-op (next)
+5. Walls and raids, library (done); LAN co-op (done)
 6. Dec 11: test with real 1.0 items, build the .exe
 
 If something has to give, raids and the library go last.
@@ -202,6 +203,11 @@ If something has to give, raids and the library go last.
   offer Pay only when they may fall; the tribute is 40% of what losing would cost. Currency stacks count only
   their growth. Spells need a caster weapon for full damage. The market trades 10 to 100 per click without
   profit loops. A drill master at the barracks is the late gold sink.
+- LAN co-op (Nov 29): Play together in the top bar (the gamepad). Host this stronghold, or join one the
+  game hears on the network (or by address). The host applies both players' actions; the joining PC mirrors
+  the state and its own save waits untouched. Items and news carry who did them; item sounds play only for
+  the one who pressed Ctrl+B. After a restart the game hosts or rejoins by itself; a lost host is retried
+  every three seconds. Tested with two copies of the game (tests/coop_check.sh).
 - Polish pass (Nov 29): fights roll each enemy 20% stronger or weaker, so odds are graded instead of 0 or
   100%. The Marches moved up one tier. Raiders come at least one tier under your strongest taken place.
   Attacks have their own warning sound. Guide goals for a first orb, the market and the trophy hall.

@@ -168,7 +168,8 @@ const AWAY_TILES := [
 
 func _welcome_back() -> void:
 	var away: Dictionary = Stronghold.away_report
-	if away.is_empty():
+	# Rejoining a friend's stronghold after a restart: this PC's own news would only confuse.
+	if away.is_empty() or Net.is_guest():
 		return
 	Stronghold.away_report = {}
 	var body := VBoxContainer.new()

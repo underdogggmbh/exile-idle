@@ -72,6 +72,15 @@ func _ready() -> void:
 	elif "--join" in args:
 		var i := args.find("--join")
 		join.call_deferred(args[i + 1] if i + 1 < args.size() else "127.0.0.1")
+	elif not _test_run():
+		# Picks the LAN session up again after a restart: host again, or keep trying the last host.
+		if Settings.coop_mode == "host":
+			host()
+		elif Settings.coop_mode == "join" and Settings.last_host != "":
+			Stronghold.save_game()
+			address = Settings.last_host
+			status = "lost"
+			_retry = 0.0
 
 
 func _process(delta: float) -> void:
@@ -92,6 +101,10 @@ func _process(delta: float) -> void:
 			if _retry <= 0.0:
 				_retry = RETRY_SECONDS
 				_connect_to(address)
+
+
+func _test_run() -> bool:
+	return "-s" in OS.get_cmdline_args() or "--script" in OS.get_cmdline_args()
 
 
 func is_host() -> bool:
@@ -133,6 +146,8 @@ func host() -> Error:
 	_caller.set_dest_address("255.255.255.255", DISCOVERY_PORT)
 	_call_out = 0.0
 	Stronghold.net_role = "host"
+	if not _test_run():
+		Settings.set_coop_mode("host")
 	print("net: hosting on port %d" % port)
 	status_changed.emit()
 	return OK
@@ -233,6 +248,8 @@ func join(ip: String) -> Error:
 	Stronghold.save_game()
 	address = ip
 	status = "joining"
+	if not _test_run():
+		Settings.set_last_host(ip)
 	var err := _connect_to(ip)
 	if err != OK:
 		status = "solo"
@@ -251,7 +268,7 @@ func _connect_to(ip: String) -> Error:
 
 func _on_connected() -> void:
 	print("net: connected_to_server")
-	_hello.rpc_id(1, Settings.player_name, PROTOCOL)
+	_hello.rpc_id(1, Stronghold.own_name(), PROTOCOL)
 
 
 func _on_connection_failed() -> void:
@@ -285,6 +302,8 @@ func _welcome(host_player: String, your_name: String, data: PackedByteArray, che
 	last_error = ""
 	var was_lost := status == "lost"
 	status = "joined"
+	if not _test_run():
+		Settings.set_coop_mode("join")
 	Stronghold.forward_action = _send_action
 	Settings.start_joined_news(int(state.news[0].id) if not state.get("news", []).is_empty() else 0)
 	Stronghold.mirror_full(state, your_name)
@@ -320,6 +339,13 @@ func _send_action(request: int, action: Dictionary) -> void:
 
 
 # --- Leaving -------------------------------------------------------------------
+
+## Stop hosting, Leave or Play alone: back to playing alone, also after the next restart.
+func stop() -> void:
+	if not _test_run():
+		Settings.set_coop_mode("")
+	leave()
+
 
 ## Back to playing alone. A joining PC gets its own save back; a host keeps playing its stronghold.
 func leave() -> void:

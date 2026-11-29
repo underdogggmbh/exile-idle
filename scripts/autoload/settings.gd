@@ -24,6 +24,9 @@ var learned_chips := {}
 var player_name := ""
 ## The address of the last stronghold this PC joined, to offer it again.
 var last_host := ""
+## "host" or "join" while this PC plays together: the game picks it up again after a restart (a crash, a
+## pull of a new build), so the LAN session goes on by itself. "" after Stop hosting, Leave or Play alone.
+var coop_mode := ""
 
 var _file := ConfigFile.new()
 
@@ -40,6 +43,7 @@ func _ready() -> void:
 			learned_chips[str(chip_id)] = true
 		player_name = str(_file.get_value("coop", "player_name", ""))
 		last_host = str(_file.get_value("coop", "last_host", ""))
+		coop_mode = str(_file.get_value("coop", "mode", ""))
 	_place_window.call_deferred()
 
 
@@ -85,6 +89,12 @@ func set_last_host(value: String) -> void:
 	save()
 
 
+func set_coop_mode(value: String) -> void:
+	if coop_mode != value:
+		coop_mode = value
+		save()
+
+
 func mark_news_seen(news_id: int) -> void:
 	if news_id > news_seen_id:
 		_seen[_world()] = news_id
@@ -115,6 +125,7 @@ func save() -> void:
 	_file.set_value("ui", "learned_chips", learned_chips.keys())
 	_file.set_value("coop", "player_name", player_name)
 	_file.set_value("coop", "last_host", last_host)
+	_file.set_value("coop", "mode", coop_mode)
 	if _window_managed():
 		var window := get_window()
 		_file.set_value("window", "screen", window.current_screen)

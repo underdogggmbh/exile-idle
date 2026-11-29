@@ -26,7 +26,8 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   (PoE local vs global rules), `item_rules.gd` values items.
 - `scripts/company/`: fighters (`company_rules.gd`) and their derived combat stats (`fighter_stats.gd`).
 - `scripts/autoload/stronghold.gd`: the whole game state and save file. **Every change goes through
-  `Stronghold.apply(action)`** so the LAN host can own the state later. Never mutate `Stronghold.state` from UI code.
+  `Stronghold.apply(action)`** so the LAN host owns the state (see Co-op below). Never mutate `Stronghold.state`
+  from UI code.
 - `scripts/company/progression.gd`: XP, levels, perks, training focus, wounds.
 - `scripts/war/`: `world_rules.gd` (enemies, locations, loot, travel), `combat.gd` (round-by-round fight and report).
 - Time: `Stronghold.state.clock` is game seconds. `Stronghold.advance(seconds)` runs income, wages, drilling,
@@ -61,7 +62,16 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   "reports", "expeditions", "building", "empty_plot", "library_fighter"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
   `Stronghold.notice` is only for "why did my click do nothing" messages. `Stronghold.attention()` lists what
   waits for the player (status strip chips and tab badges).
-- `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen) and
+- Co-op (`docs/LAN.md`): `scripts/autoload/net.gd` ("Net") hosts or joins over ENet (port 47812, discovery
+  broadcast on 47813). The host keeps the save, runs time and applies every action; on the joining PC
+  `Stronghold.net_role` is "client": `apply()` forwards the action and returns `{"ok", "pending", "request"}`,
+  so UI code that needs a result uses `Stronghold.when_done(result, callable)`. The host sends
+  `StateSync` patches (`scripts/net/state_sync.gd`: per entry for armory, fighters, world, buildings, runs)
+  after every change and once a second; the client's screens rebuild only when the host's did
+  (`patch.changed`). News made by an action carries `by` (the player); item sounds and the jump to a new item
+  happen only on the PC that sent it. Per-PC state never goes into `Stronghold.state`.
+- `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen per
+  stronghold, player name, last host, whether this PC hosts or joins after a restart) and
   `scripts/autoload/sfx.gd` (a few quiet sounds, mapped from news kinds, silent during catch-up).
 - Test and screenshot runs (`-s`) never load or save the real save file.
 - `scripts/ui/`: screens built in code (no big .tscn files). Main layout: top bar, status strip, screen,
@@ -85,6 +95,9 @@ godot --headless --path . -s res://tests/test_war.gd              # prints win c
 godot --headless --path . -s res://tests/test_forge.gd            # orbs, salvage, market, trophies
 godot --headless --path . -s res://tests/test_library.gd          # gems, skills, supports, minions
 godot --headless --path . -s res://tests/test_defense.gd          # raids on the stronghold, walls, tribute
+godot --headless --path . -s res://tests/test_coop.gd             # co-op patches and client mode, no network
+tests/coop_check.sh /path/to/godot                                  # two copies: one hosts, one joins and plays
+godot --path . -- --host   /   godot --path . -- --join 127.0.0.1    # try co-op by hand (add --port=N)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
