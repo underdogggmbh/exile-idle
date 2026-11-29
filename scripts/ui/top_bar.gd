@@ -77,6 +77,14 @@ func _ready() -> void:
 	_paste.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(_paste)
 
+	var overlay := UiKit.quiet("", func() -> void: OverlayPanel.open(self))
+	overlay.icon = Tiles.texture(Tiles.OVERLAY)
+	overlay.add_theme_constant_override("icon_max_width", 18)
+	overlay.custom_minimum_size = Vector2(30, 30)
+	overlay.size_flags_vertical = SIZE_SHRINK_CENTER
+	overlay.tooltip_text = "The overlay over PoE2: warbands, what waits and quips on PoE2's screen. On or off, size and place."
+	row.add_child(overlay)
+
 	_mute = UiKit.quiet("", func() -> void:
 		Settings.set_muted(not Settings.muted)
 		Sfx.preview())
@@ -88,7 +96,7 @@ func _ready() -> void:
 	_volume.min_value = 0.0
 	_volume.max_value = 1.0
 	_volume.step = 0.05
-	_volume.custom_minimum_size = Vector2(54, 0)
+	_volume.custom_minimum_size = Vector2(50, 0)
 	_volume.size_flags_vertical = SIZE_SHRINK_CENTER
 	_volume.focus_mode = FOCUS_NONE
 	_volume.tooltip_text = "Volume"
@@ -236,7 +244,8 @@ func _refresh() -> void:
 		var shown := RevealRules.tab_shown(state, tab)
 		_tab_buttons[tab].visible = shown
 		var slot: Dictionary = counts.get(tab, {})
-		_set_badge(tab, int(slot.get("count", 0)), bool(slot.get("bad", false)), shown and not Settings.visited_tabs.has(tab))
+		var fresh := shown and RevealRules.gradual(state) and not Settings.visited_tabs.has(tab)
+		_set_badge(tab, int(slot.get("count", 0)), bool(slot.get("bad", false)), fresh)
 
 
 ## Puts a counter's tooltip, warning and storage bar in place. Only rebuilds the warning when it changed.

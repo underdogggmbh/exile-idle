@@ -88,6 +88,15 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   `state.map_tier` and announces each once. `scripts/ui/intro_card.gd` (IntroCard) is the card at the top of a
   tab, shown by `main._refresh_card()`; `Settings.seen_cards` and `Settings.visited_tabs` (gold "new" badge) are
   per PC. Screens check `RevealRules.shown` before drawing a part; rules never do. Classic saves show everything.
+- The overlay (`docs/DESIGN.md`, The overlay): `scripts/ui/overlay_window.gd` (OverlayWindow, made by main unless
+  `main.show_overlay` is off) is a second native window: `force_native`, `transparent`, `unfocusable` (shown
+  without activating), `always_on_top`; `mouse_passthrough_polygon` covers only the cards (on Windows that is
+  the window's shape, so clicks elsewhere reach PoE2) and shrinks to a corner while the mouse is near
+  (`_duck_check`). Shown while `ItemBridge.poe_focused`. `scripts/ui/overlay_view.gd` (OverlayView) draws the
+  cards; its static `model()` is tested. `scripts/company/quips.gd` (Quips) maps news to quips (`event_of`,
+  `speaker`, `line`, `may_speak`); item news carries `category`, defense news `about: "defense"`. Settings
+  `overlay_*` per PC; `scripts/ui/overlay_panel.gd` is the top bar's overlay button. The project allows per
+  pixel transparency for it.
 - Pace (`docs/DESIGN.md`, Pace): warbands keep going (`send_run(..., keep_going)`, action `keep_going` with `on` and
   an optional `to`; `run.repeat`, `run.roster`, `run.streak`, `run.next`, `run.auto`). `_finish_run` asks
   `_repeat_problem` and `_relaunch`; routine wins file their report (`read`) and news with `extra`
@@ -125,11 +134,13 @@ godot --headless --path . -s res://tests/test_forge.gd            # orbs, salvag
 godot --headless --path . -s res://tests/test_library.gd          # gems, skills, supports, minions
 godot --headless --path . -s res://tests/test_defense.gd          # raids on the stronghold, walls, tribute
 godot --headless --path . -s res://tests/test_coop.gd             # co-op patches and client mode, no network
+godot --headless --path . -s res://tests/test_overlay.gd          # the overlay's model, quips and their gaps
 tests/coop_check.sh /path/to/godot                                  # two copies: one hosts, one joins and plays
 godot --path . -- --host   /   godot --path . -- --join 127.0.0.1    # try co-op by hand (add --port=N)
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
 #   ... -s res://tests/screenshot_opening.gd -- --out=/tmp/shots    # the title, the story and the first steps
+#   ... -s res://tests/screenshot_overlay.gd -- --out=/tmp/shots    # the overlay, then: python3 -I tests/overlay_backdrop.py /tmp/shots
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
 mkdir -p build/windows && godot --headless --export-release "Windows Desktop" build/windows/ExileIdle.exe   # one .exe
 ```

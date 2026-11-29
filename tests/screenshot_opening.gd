@@ -38,6 +38,7 @@ func _process(_delta: float) -> bool:
 			_hold.advance(1.0)
 			seed(4)
 			_main = load("res://scenes/main.tscn").instantiate()
+			_main.show_overlay = false
 			root.add_child(_main)
 		20:
 			_shot("o01_title_first_start.png")

@@ -138,6 +138,40 @@ Rules:
 - A tab the player has not opened yet carries a gold "new" badge.
 - Saves from before the opening see everything from the start, without cards.
 
+## The overlay
+
+PoE2 has the players' eyes, so a little of the game comes to PoE2's screen: a see-through window from the same
+game that sits on top of PoE2, at the left edge a fifth of the way down (the player can drag it elsewhere).
+It shows, in small cards:
+
+- **What waits**, in words with the status chip icons ("2 reports", "Edda: pick a perk"), or "Nothing waits"
+  and when the next thing happens. During the first steps also the next step, so a new player can follow the
+  guide without leaving PoE2.
+- **Each warband out**: the place, the time left, and a little road where the warband walks out, fights at the
+  place and walks home. A loop and "x3" when it keeps going.
+- **Raiders on their way**: from where, when, and whether the walls hold (in words and the shield).
+- **What the last Ctrl+B did**, for a few seconds, only on the PC that sent it: the item, "+50%" and the face
+  of the fighter who gains, or where it went in the stash.
+- **Quips**: a fighter says a line when a warband sets out, wins, loses, levels up, likes an item, when raiders
+  come, when a building is done, or after a long time with nobody out ("We're just sitting here, chief.").
+  Big moments may speak soon after another quip, ordinary ones wait two minutes, routine ones (streak wins,
+  boredom) wait eight; the same kind never comes back within a minute (`Quips.GAPS`, `SAME_GAPS`). Lines are
+  picked from the news entry, so both PCs show the same line. A quip that comes up while the player is in the
+  game window waits up to two minutes and is said when PoE2 is back in front. Never a sound.
+
+PoE2 comes first:
+
+- The window never takes focus: it is shown without activating and clicks do not activate it.
+- Only the cards take clicks; everywhere else is not part of the window, so clicks reach PoE2. When the mouse
+  comes near the cards they vanish and let every click through, and come back a moment after it left.
+- It shows only while PoE2 is in front (the Ctrl+B helper knows), redraws at most once a second, and never
+  plays a sound.
+- PoE2 must run in Windowed Fullscreen (or Windowed), like with any PoE overlay. It never reads or touches
+  PoE2: it only draws on top.
+
+Per PC in the top bar's overlay button: on or off, quips on or off, three sizes, Move it (drag it, then Done
+on the overlay) and back to the left edge. It scales with the screen (1440p and 4K get bigger cards).
+
 ## Core loop
 
 1. Recruit fighters at the tavern.
@@ -308,6 +342,8 @@ If something has to give, raids and the library go last.
 - Polish pass (Nov 29): fights roll each enemy 20% stronger or weaker, so odds are graded instead of 0 or
   100%. The Marches moved up one tier. Raiders come at least one tier under your strongest taken place.
   Attacks have their own warning sound. Guide goals for a first orb, the market and the trophy hall.
+- The overlay (Nov 29): a see-through window over PoE2 with what waits, warbands on the road, raiders, what
+  the last Ctrl+B did, and the fighters' quips (see The overlay).
 - What you see (Nov 29): a new stronghold starts with one tab and gold; tabs, counters, map places and
   systems appear as they start to matter, each with a news line and a card at the top of its tab (see What
   you see).

@@ -1,9 +1,11 @@
 extends Node
 ## Settings for this PC only, not part of the shared game: sound, where the window sits, the guide,
-## which news this player has seen, this player's name and the last host joined for LAN co-op.
+## which news this player has seen, this player's name, the last host joined for LAN co-op and the overlay.
 ## Saved in user://settings.cfg. Available as "Settings".
 
 signal sound_changed
+## The overlay's settings changed (on or off, quips, size, place).
+signal overlay_changed
 
 const PATH := "user://settings.cfg"
 const DEFAULT_VOLUME := 0.5
@@ -35,6 +37,15 @@ var visited_tabs := {}
 ## "host" or "join" while this PC plays together: the game picks it up again after a restart (a crash, a
 ## pull of a new build), so the LAN session goes on by itself. "" after Stop hosting, Leave or Play alone.
 var coop_mode := ""
+## The overlay over PoE2 (OverlayWindow): shown or not, with quips or not, its size (0.85, 1 or 1.25), and
+## where it sits: a screen and the offset from that screen's top left corner in pixels. Screen -1: not placed
+## yet, so it goes on the screen PoE2 most likely runs on. overlay_hello: its first hello was said.
+var overlay_on := true
+var overlay_quips := true
+var overlay_size := 1.0
+var overlay_screen := -1
+var overlay_offset := Vector2i.ZERO
+var overlay_hello := false
 
 var _file := ConfigFile.new()
 
@@ -59,6 +70,12 @@ func _ready() -> void:
 		for tab in _file.get_value("ui", "visited_tabs", []):
 			visited_tabs[str(tab)] = true
 		coop_mode = str(_file.get_value("coop", "mode", ""))
+		overlay_on = bool(_file.get_value("overlay", "on", true))
+		overlay_quips = bool(_file.get_value("overlay", "quips", true))
+		overlay_size = clampf(float(_file.get_value("overlay", "size", 1.0)), 0.7, 1.6)
+		overlay_screen = int(_file.get_value("overlay", "screen", -1))
+		overlay_offset = _file.get_value("overlay", "offset", Vector2i.ZERO)
+		overlay_hello = bool(_file.get_value("overlay", "hello", false))
 	_place_window.call_deferred()
 
 
@@ -127,6 +144,37 @@ func set_intro_seen(value: bool) -> void:
 	save()
 
 
+func set_overlay_on(value: bool) -> void:
+	overlay_on = value
+	overlay_changed.emit()
+	save()
+
+
+func set_overlay_quips(value: bool) -> void:
+	overlay_quips = value
+	overlay_changed.emit()
+	save()
+
+
+func set_overlay_size(value: float) -> void:
+	overlay_size = clampf(value, 0.7, 1.6)
+	overlay_changed.emit()
+	save()
+
+
+## Where the overlay sits: screen -1 puts it back on its own choice.
+func set_overlay_place(screen: int, offset: Vector2i) -> void:
+	overlay_screen = screen
+	overlay_offset = offset
+	overlay_changed.emit()
+	save()
+
+
+func see_overlay_hello() -> void:
+	overlay_hello = true
+	save()
+
+
 func set_coop_mode(value: String) -> void:
 	if coop_mode != value:
 		coop_mode = value
@@ -169,6 +217,12 @@ func save() -> void:
 	_file.set_value("ui", "seen_cards", seen_cards.keys())
 	_file.set_value("ui", "visited_tabs", visited_tabs.keys())
 	_file.set_value("coop", "mode", coop_mode)
+	_file.set_value("overlay", "on", overlay_on)
+	_file.set_value("overlay", "quips", overlay_quips)
+	_file.set_value("overlay", "size", overlay_size)
+	_file.set_value("overlay", "screen", overlay_screen)
+	_file.set_value("overlay", "offset", overlay_offset)
+	_file.set_value("overlay", "hello", overlay_hello)
 	if _window_managed():
 		var window := get_window()
 		_file.set_value("window", "screen", window.current_screen)

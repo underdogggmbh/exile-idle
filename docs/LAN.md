@@ -15,6 +15,10 @@ untouched, and comes back when it leaves.
    Windows asks whether the game may use the network: allow it, and tick **Public networks** too.
    LAN party networks are often marked public, and a blocked game is the most likely reason a join fails.
 3. On the other PC open the gamepad and join once, so Windows asks there too, while nobody is in PoE2.
+4. On both PCs set PoE2 to **Windowed Fullscreen** (Options, Graphics). Then the overlay shows on top of PoE2:
+   switch to PoE2, press Ctrl+B on an item, and its card should appear at the left edge. If it sits in the
+   way, the overlay button in the game's top bar has **Move it**. When the game runs from the Godot editor
+   and no overlay appears, turn off the editor's Game tab embedding (or use the exported `ExileIdle.exe`).
 
 ## At the LAN
 

@@ -158,6 +158,8 @@ const HOTKEY_READY := Vector2i(27, 21)
 const CAMPFIRE_ICON := Vector2i(14, 10)
 ## Play together (LAN co-op): a gamepad.
 const COOP := Vector2i(31, 15)
+## The overlay over PoE2: a window in a frame.
+const OVERLAY := Vector2i(26, 15)
 ## The end of the rivals' fuse: a raid.
 const BOMB := Vector2i(45, 9)
 ## Mood faces: calm, restless, angry (tinted good, warn, bad).

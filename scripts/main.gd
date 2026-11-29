@@ -21,6 +21,9 @@ var _screens := {}
 var _card_slot: MarginContainer
 ## Off for screenshot runs that start straight in the game.
 var show_title := true
+## The overlay over PoE2 (OverlayWindow). Off for screenshot runs.
+var show_overlay := true
+var overlay: OverlayWindow
 
 
 func _ready() -> void:
@@ -88,6 +91,10 @@ func _ready() -> void:
 	Stronghold.item_arrived.connect(_on_item_arrived)
 	_on_tab("Company")
 	_strip.refresh()
+	if show_overlay:
+		overlay = OverlayWindow.new()
+		overlay.covered = Callable(self, "covered")
+		add_child(overlay)
 	if show_title:
 		var title := TitleScreen.new()
 		title.closed.connect(_on_title_closed)

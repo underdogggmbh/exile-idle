@@ -1156,10 +1156,10 @@ func _add_item(item: Dictionary, by: String, from_poe: bool = true) -> Dictionar
 			{"tab": "Company", "fighter": upgrade.fighter},
 			{"label": "Equip on %s" % who, "type": "equip", "fighter": upgrade.fighter, "item": stored.id, "slot": upgrade.slot},
 			[_item_part(stored), ["text", stored.name], ["delta", 100.0, 100.0 * (1.0 + float(upgrade.gain))],
-				["face", state.fighters[upgrade.fighter].background, who]])
+				["face", state.fighters[upgrade.fighter].background, who]], {"category": event.category})
 	elif CompanyRules.is_wearable(stored):
 		_news("%s arrived in the armory. Nobody gets stronger from it right now." % stored.name, "item", {"tab": "Company"}, {},
-			[_item_part(stored), ["text", stored.name], ["delta", 1.0, 1.0]])
+			[_item_part(stored), ["text", stored.name], ["delta", 1.0, 1.0]], {"category": event.category})
 	else:
 		var count := ""
 		if counted > 0:
@@ -1179,7 +1179,7 @@ func _add_item(item: Dictionary, by: String, from_poe: bool = true) -> Dictionar
 		var parts: Array = [_item_part(stored), ["text", stored.name]]
 		if counted > 0:
 			parts.append(["word", "+%d" % counted, "good"])
-		_news("%s went to the stash%s. %s." % [stored.name, count, hint], "item", link, action, parts)
+		_news("%s went to the stash%s. %s." % [stored.name, count, hint], "item", link, action, parts, {"category": event.category})
 	item_arrived.emit(event)
 	return {"ok": true, "event": event}
 
@@ -1972,7 +1972,8 @@ func _resolve_raid() -> void:
 		var parts: Array = [["shield", "whole"], ["text", place.name], ["word", "held", "good"]]
 		for key in loot:
 			parts.append(["res", key, int(loot[key])])
-		_news("%s broke on your walls: %s%s" % [place.name, ", ".join(words), tail], "win", {"tab": "War Table", "reports": true}, {}, parts)
+		_news("%s broke on your walls: %s%s" % [place.name, ", ".join(words), tail], "win", {"tab": "War Table", "reports": true}, {}, parts,
+			{"about": "defense"})
 	else:
 		var words := PackedStringArray()
 		for key in lost:
@@ -1981,7 +1982,8 @@ func _resolve_raid() -> void:
 		var parts: Array = [["shield", "split"], ["text", place.name]]
 		for key in lost:
 			parts.append(["res", key, -int(lost[key])])
-		_news("%s broke in and took %s%s" % [place.name, taken, tail], "loss", {"tab": "War Table", "reports": true}, {}, parts)
+		_news("%s broke in and took %s%s" % [place.name, taken, tail], "loss", {"tab": "War Table", "reports": true}, {}, parts,
+			{"about": "defense"})
 	run_finished.emit(report)
 
 

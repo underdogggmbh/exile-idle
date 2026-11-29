@@ -45,6 +45,7 @@ func _initialize() -> void:
 	_main = load("res://scenes/main.tscn").instantiate()
 	# This walk starts in the game; tests/screenshot_opening.gd shows the title, the story and the first steps.
 	_main.show_title = false
+	_main.show_overlay = false
 	root.add_child(_main)
 
 
