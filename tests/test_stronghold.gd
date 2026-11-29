@@ -82,6 +82,7 @@ func _run() -> bool:
 	_second_screen_layer(by_name)
 	_save_safety()
 	_stronghold_buildings(by_name)
+	_review_two_fixes(by_name)
 	return true
 
 
@@ -323,3 +324,106 @@ func _sample_items() -> Array:
 	for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
 		items.append(PoeItemParser.parse(text))
 	return items
+
+
+## Fixes from the review of phases 3 to 5 (docs/UX_REVIEW.md, review 2).
+func _review_two_fixes(by_name: Dictionary) -> void:
+	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
+	hold.state = hold.new_state()
+	var s: Dictionary = hold.state
+	s.tavern.next_refresh = 1e12
+
+	# 28: hunger stays on while the stores are empty, with one news line, also after time away.
+	s.resources.provisions = 0
+	for i in 3600:
+		hold.advance(2.0)
+	check("hungry while there is no food", s.hungry, true)
+	check("so morale is low", hold.low_morale(), true)
+	var hunger_news := func() -> int:
+		return s.news.filter(func(n: Dictionary) -> bool: return n.text.begins_with("The provisions ran out")).size()
+	check("one news line for it", hunger_news.call(), 1)
+	hold.catch_up(8.0 * 3600.0)
+	check("time away does not flood the news", hunger_news.call() <= 5, true)
+	s.resources.provisions = 100
+	s.gold = 1000.0
+	hold.advance(2.0)
+	check("food in the stores ends it", s.hungry, false)
+
+	# 29: income alone tells the screens when something becomes affordable.
+	var fresh: Node = load("res://scripts/autoload/stronghold.gd").new()
+	fresh.state = fresh.new_state()
+	fresh.state.tavern.next_refresh = 1e12
+	fresh.state.gold = 30.0
+	for f in fresh.state.fighters.values():
+		f.wage = 0
+	fresh.advance(1.0)
+	var changes := [0]
+	fresh.changed.connect(func() -> void: changes[0] += 1)
+	for i in 30:
+		fresh.advance(60.0)
+	check("a lumber camp became affordable by income", StrongholdRules.can_afford(fresh.state, StrongholdRules.cost("lumber_camp", 1)), true)
+	check("and the screens heard about it", changes[0] > 0, true)
+	fresh.free()
+
+	# 37: a refund may go past the storage cap.
+	s.resources.timber = 250
+	check("build a farm", hold.build(0, "farm").ok, true)
+	s.resources.timber = 250
+	hold.cancel_build("p0")
+	check("cancel gives back all the timber, even past the cap", int(s.resources.timber), 270)
+
+	# 39: bad news first in the attention row.
+	s.hungry = true
+	s.reports.append({"read": false})
+	check("bad news comes first", hold.attention()[0].tone, "bad")
+	s.reports.clear()
+
+	# 40: heal time counts the infirmary bed.
+	s.resources.timber = 400
+	s.resources.stone = 400
+	check("build an infirmary", hold.build(1, "infirmary").ok, true)
+	hold.advance(10.0 * 60.0 + 1.0)
+	var patient: Dictionary = s.fighters.values()[0]
+	patient.wound = {"name": "Broken arm", "until": s.clock + 3600.0, "stats": {}, "serious": true}
+	check("in a bed a 60 minute wound heals in 40", is_equal_approx(hold.heal_seconds(patient), 2400.0), true)
+
+	# 38, 30, 32, 44: the trophy hall, upgrade numbers with its bonus, trophies are never upgrades.
+	s.buildings.keep.level = 3
+	s.resources.iron = 400
+	check("build a trophy hall", hold.build(2, "trophy_hall").ok, true)
+	hold.advance(15.0 * 60.0 + 1.0)
+	var quill: Dictionary = hold.add_item(by_name["The Wicked Quill"], "Dani").event
+	var flask: Dictionary = hold.add_item(by_name["Greater Life Flask"], "Dani").event
+	check("put the quill on display", hold.display_trophy(quill.item_id, true).ok, true)
+	check("a trophy is never an upgrade", hold.upgrades_for(s.fighters.keys()[1]).any(
+		func(u: Dictionary) -> bool: return u.item == quill.item_id), false)
+	s.banners.append("redcliff")
+	s.banners.append("blackfort")
+	var someone: String = s.fighters.keys()[1]
+	var fit := FighterStats.best_fit(s.fighters[someone], s.armory, s.armory[flask.item_id], hold.stats_of(someone), hold.company_stats())
+	check("upgrade numbers start from the power the roster shows", fit.power_before, hold.stats_of(someone).power)
+	check("both sides count the banners, so a flask does not look like a loss", fit.power_after >= fit.power_before, true)
+	hold.display_trophy(quill.item_id, false)
+	check("tear down the trophy hall", hold.demolish("p2").ok, true)
+	check("its trophies go back to the armory", s.armory.values().any(func(i: Dictionary) -> bool: return i.get("trophy", false)), false)
+
+	# 43: items PoE2 corrupted cannot be crafted.
+	var corrupted: Dictionary = s.armory[flask.item_id].duplicate(true)
+	corrupted.item_class = "Body Armours"
+	corrupted.flags = ["Corrupted"]
+	check("a corrupted item cannot be crafted", ItemCraft.can_craft(corrupted), false)
+	hold.free()
+
+	# 35: the guide asks to free a plot when none is left.
+	var g: Node = load("res://scripts/autoload/stronghold.gd").new()
+	g.state = g.new_state()
+	var gs: Dictionary = g.state
+	for key in ["items_sent", "equips", "runs_sent", "built", "reports_read", "hired"]:
+		gs.stats[key] = 1
+	gs.world.wolfwood.beaten = 1
+	gs.buildings.keep.level = 2
+	gs.buildings.walls.level = 2
+	for plot in StrongholdRules.plots(gs):
+		gs.buildings["p%d" % plot] = {"kind": "lumber_camp", "level": 1, "plot": plot, "workers": 0, "build": {}}
+	check("no free plot: the guide says how to get one", str(GuideRules.current(gs).id).begins_with("plot_for_"), true)
+	g.free()

@@ -107,7 +107,7 @@ static func orb_of(item: Dictionary) -> Dictionary:
 
 static func can_craft(item: Dictionary) -> bool:
 	return ItemStats.category(item) in CRAFTABLE and item.get("rarity", "") != "Unique" \
-		and not item.get("craft", {}).get("corrupted", false)
+		and not item.get("craft", {}).get("corrupted", false) and not "Corrupted" in item.get("flags", [])
 
 
 static func can_salvage(item: Dictionary) -> bool:

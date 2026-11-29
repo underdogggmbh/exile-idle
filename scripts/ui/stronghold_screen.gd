@@ -210,11 +210,19 @@ func _plot(plot: int) -> void:
 		return
 	_body.add_child(UiKit.label("Empty plot", UiKit.TITLE))
 	_body.add_child(UiKit.label("What should go here?", UiKit.BODY, Tiles.TEXT_DIM))
+	# One green button: the building the guide asks for, or else the first one you can build now.
+	var pick := ""
+	var guide := GuideRules.current(state)
+	if str(guide.id).begins_with("build_") and StrongholdRules.build_problem(state, plot, str(guide.id).trim_prefix("build_")) == "":
+		pick = str(guide.id).trim_prefix("build_")
 	for kind in StrongholdRules.PLOT_KINDS:
-		_body.add_child(_build_card(plot, kind))
+		if pick == "" and StrongholdRules.build_problem(state, plot, kind) == "":
+			pick = kind
+	for kind in StrongholdRules.PLOT_KINDS:
+		_body.add_child(_build_card(plot, kind, kind == pick))
 
 
-func _build_card(plot: int, kind: String) -> Control:
+func _build_card(plot: int, kind: String, main: bool = false) -> Control:
 	var state: Dictionary = Stronghold.state
 	var problem := StrongholdRules.build_problem(state, plot, kind)
 	var card := UiKit.panel(Tiles.PANEL_LIGHT, 10)
@@ -235,9 +243,10 @@ func _build_card(plot: int, kind: String) -> Control:
 		var why := UiKit.label(problem, UiKit.SMALL, Tiles.WARN)
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(why)
-	var build := UiKit.primary("Build", func() -> void:
+	var on_build := func() -> void:
 		if Stronghold.build(plot, kind).get("ok", false):
-			select("p%d" % plot))
+			select("p%d" % plot)
+	var build := UiKit.primary("Build", on_build) if main else UiKit.button("Build", on_build)
 	build.disabled = problem != ""
 	build.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(build)
@@ -375,7 +384,7 @@ func _patients() -> void:
 		_body.add_child(row)
 		var where := "in a bed" if f.id in in_bed else "waiting for a bed"
 		var text := UiKit.short_label("%s: %s, heals in %s, %s" % [f.name.split(" ")[0], f.wound.name.to_lower(),
-			UiKit.duration(float(f.wound.until) - state.clock), where], UiKit.BODY, Tiles.BAD)
+			UiKit.duration(Stronghold.heal_seconds(f)), where], UiKit.BODY, Tiles.BAD)
 		row.add_child(text)
 		if not medicine.is_empty():
 			var treat := UiKit.button("Treat", func() -> void: Stronghold.treat(f.id, medicine.item))

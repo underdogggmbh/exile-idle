@@ -88,8 +88,15 @@ func _crafting_in_the_stronghold() -> void:
 	check("a second transmute does not fit", hold.craft(armour_id, transmute_id).ok, false)
 	var more: Dictionary = hold.add_item(PoeItemParser.parse(orb_text("Orb of Transmutation", 3)), "Dani")
 	check("new orbs join the stack", more.event.item_id, transmute_id)
-	check("the stack grows", int(s.armory[transmute_id].stack_size), 4)
-	check("the stack count survives a save", int(hold._normalize(JSON.parse_string(JSON.stringify(s))).armory[transmute_id].stack_size), 4)
+	check("only the growth of the PoE2 stack counts (2 seen, now 3)", int(s.armory[transmute_id].stack_size), 2)
+	hold._last_texts.clear()
+	check("the same stack again adds nothing", hold.add_item(PoeItemParser.parse(orb_text("Orb of Transmutation", 3)), "Dani").ok, false)
+	hold.add_item(PoeItemParser.parse(orb_text("Orb of Transmutation", 5)), "Dani")
+	check("two more picked up count as two", int(s.armory[transmute_id].stack_size), 4)
+	hold.add_item(PoeItemParser.parse(orb_text("Orb of Transmutation", 1)), "Dani")
+	check("a smaller stack (some spent in PoE2) counts as one", int(s.armory[transmute_id].stack_size), 5)
+	check("the stack's value follows its size", int(s.armory[transmute_id].value), ItemRules.value_of(s.armory[transmute_id]))
+	check("the stack count survives a save", int(hold._normalize(JSON.parse_string(JSON.stringify(s))).armory[transmute_id].stack_size), 5)
 	check("the item version changed, so stats refresh", int(armour.version) > 1, true)
 
 	var exalt_id: String = hold.add_item(PoeItemParser.parse(orb_text("Exalted Orb", 1)), "Dani").event.item_id

@@ -103,9 +103,11 @@ func _run() -> bool:
 	var size_before: int = hold.state.fighters.size()
 	hold.advance(20.0 * 3600.0)
 	check("long unpaid wages make someone desert", hold.state.fighters.size() < size_before, true)
+	check("21 hours without buying food leaves them hungry", hold.state.hungry, true)
 	hold.state.gold = 100000.0
+	hold.state.resources.provisions = 200
 	hold.advance(60.0)
-	check("paying up fixes morale", hold.low_morale(), false)
+	check("paying up and feeding them fixes morale", hold.low_morale(), false)
 
 	# --- Save upgrade from version 2 ------------------------------------------------
 	var old: Dictionary = hold.new_state()

@@ -74,6 +74,18 @@ static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: 
 				"text": "Build %s: raiders strike back" % StrongholdRules.info("walls", int(goal[1])).name.to_lower(),
 				"link": {"tab": "Stronghold", "building": "walls"}}
 		if goal[0] == "build" and not state.buildings.values().any(func(b: Dictionary) -> bool: return b.kind == goal[1]):
+			if _free_plots(state) == 0:
+				return {"kind": "goal", "id": "plot_for_" + goal[1],
+					"text": "Free a plot for a %s: upgrade the keep, or tear a building down" % StrongholdRules.building_name(goal[1]).to_lower(),
+					"link": {"tab": "Stronghold", "building": "keep"}}
 			return {"kind": "goal", "id": "build_" + goal[1], "text": BUILD_GOALS[goal[1]],
 				"link": {"tab": "Stronghold", "empty_plot": true}}
 	return {"kind": "done", "id": "done", "text": "The Frost King is beaten. The stronghold is yours.", "link": {"tab": "War Table"}}
+
+
+static func _free_plots(state: Dictionary) -> int:
+	var free := 0
+	for plot in StrongholdRules.plots(state):
+		if not state.buildings.has("p%d" % plot):
+			free += 1
+	return free

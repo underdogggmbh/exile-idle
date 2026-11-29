@@ -240,9 +240,10 @@ static func with_item(fighter: Dictionary, armory: Dictionary, item: Dictionary,
 
 ## The best slot for an item on this fighter, with the power change.
 ## Returns {"slot", "power_before", "power_after", "problem"}.
-static func best_fit(fighter: Dictionary, armory: Dictionary, item: Dictionary, current: Dictionary = {}) -> Dictionary:
+## extra: the company-wide bonus (Stronghold.company_stats()), on both sides so the numbers match the roster.
+static func best_fit(fighter: Dictionary, armory: Dictionary, item: Dictionary, current: Dictionary = {}, extra: Dictionary = {}) -> Dictionary:
 	if current.is_empty():
-		current = compute(fighter, armory)
+		current = compute(fighter, armory, extra)
 	var best := {"slot": "", "power_before": current.power, "power_after": -1, "problem": "Can't be worn."}
 	for slot in CompanyRules.slots_for(item):
 		if fighter.equipment.get(slot, "") == item.id:
@@ -252,7 +253,7 @@ static func best_fit(fighter: Dictionary, armory: Dictionary, item: Dictionary, 
 			if best.power_after < 0:
 				best.problem = problem
 			continue
-		var after := with_item(fighter, armory, item, slot)
+		var after := with_item(fighter, armory, item, slot, extra)
 		if after.power > best.power_after:
 			best = {"slot": slot, "power_before": current.power, "power_after": after.power, "problem": ""}
 	return best

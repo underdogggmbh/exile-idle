@@ -292,7 +292,7 @@ func _care(f: Dictionary) -> Control:
 	var medicine := Stronghold.best_medicine()
 	if not ward.is_empty() and not medicine.is_empty():
 		var flask: Dictionary = Stronghold.state.armory[medicine.item]
-		var treat := UiKit.primary("Treat with a flask", func() -> void: Stronghold.treat(f.id, medicine.item))
+		var treat := UiKit.button("Treat with a flask", func() -> void: Stronghold.treat(f.id, medicine.item))
 		treat.tooltip_text = "Uses up the %s from the armory. The wound heals %d%% sooner." % [flask.name, roundi(medicine.cut * 100.0)]
 		row.add_child(treat)
 	return row
@@ -372,7 +372,7 @@ static func status_text(f: Dictionary) -> String:
 			return "Raiding %s, back in %s" % [WorldRules.run_place(run).get("name", "far lands"), UiKit.duration(float(run.end) - Stronghold.state.clock)]
 		return "On a raid"
 	if Progression.is_wounded(f):
-		return "%s, heals in %s" % [f.wound.name, UiKit.duration(float(f.wound.until) - Stronghold.state.clock)]
+		return "%s, heals in %s" % [f.wound.name, UiKit.duration(Stronghold.heal_seconds(f))]
 	if not f.perk_choices.is_empty():
 		return "Level up! Pick a perk"
 	return "Ready, training at home"
@@ -540,7 +540,7 @@ func _refresh_armory() -> void:
 			continue
 		var fit := {}
 		if not f.is_empty() and CompanyRules.is_wearable(item):
-			fit = FighterStats.best_fit(f, armory, item, current)
+			fit = FighterStats.best_fit(f, armory, item, current, Stronghold.company_stats())
 		rows.append({"item": item, "fit": fit, "owner": Stronghold.worn_by(item.id)})
 	for filter_name in FILTERS:
 		var n: int = counts.get(filter_name, 0)

@@ -34,6 +34,9 @@ const STARTING_COMPANY := ["farmhand", "poacher", "witch"]
 const PROVISION_PRICE := 2
 ## Fighters at home eat from the stores. Fighters on a raid eat what they packed.
 const FOOD_PER_FIGHTER_HOUR := 1.5
+## Hungry fighters count as fed again at this many provisions. One news line per two hours at most.
+const FED_AGAIN := 5
+const HUNGER_NEWS_GAP := 2.0 * 3600.0
 ## Unpaid wages lower morale; after this many hours of unpaid wages someone deserts.
 const DESERT_AFTER_UNPAID_HOURS := 8.0
 const LOW_MORALE := {"inc_damage": -15, "inc_attack_speed": -5, "inc_cast_speed": -5}
@@ -58,6 +61,9 @@ var _test_run := "-s" in OS.get_cmdline_args() or "--script" in OS.get_cmdline_a
 var _last_texts := {}
 var _rng := RandomNumberGenerator.new()
 var _difficulty_cache := {}
+const GLANCE_SECONDS := 60.0
+var _glance_left := 0.0
+var _glance_last := ""
 
 
 func _ready() -> void:
@@ -383,8 +389,34 @@ func advance(seconds: float) -> void:
 		_refresh_tavern()
 		dirty = true
 
+	# Gold and production change what can be built and what waits for the player, without any event.
+	# Once a game minute, check a cheap summary of that and tell the screens when it moved.
+	_glance_left -= seconds
+	if _glance_left <= 0.0 and not catching_up:
+		_glance_left = GLANCE_SECONDS
+		var key := _glance_key()
+		if key != _glance_last:
+			_glance_last = key
+			dirty = true
+
 	if dirty:
 		changed.emit()
+
+
+## What the screens show that time alone changes: what is affordable, full stores, food and gold warnings.
+func _glance_key() -> String:
+	var parts: Array = [StrongholdRules.anything_to_build(state), state.hungry, state.unpaid > 0.5, gold_hours_left() < 1.0]
+	var cap := StrongholdRules.storage(state)
+	for key in StrongholdRules.RESOURCES:
+		parts.append(int(state.resources.get(key, 0)) / 25)
+		parts.append(int(state.resources.get(key, 0)) >= cap)
+	for kind in StrongholdRules.PLOT_KINDS:
+		parts.append(StrongholdRules.can_afford(state, StrongholdRules.cost(kind, 1)))
+	for building_id in state.buildings:
+		var b: Dictionary = state.buildings[building_id]
+		if int(b.level) < StrongholdRules.max_level(b.kind):
+			parts.append(StrongholdRules.can_afford(state, StrongholdRules.cost(b.kind, int(b.level) + 1)))
+	return str(parts)
 
 
 ## Catches up after the game was closed, in small steps so events happen in order.
@@ -396,6 +428,8 @@ func catch_up(seconds: float) -> void:
 		advance(step)
 		left -= step
 	catching_up = false
+	_glance_left = 0.0
+	changed.emit()
 
 
 func wages_per_hour() -> float:
@@ -421,9 +455,17 @@ func _eat(seconds: float) -> void:
 	state.carry["eaten"] = due - whole
 	var eaten := mini(whole, int(state.resources.provisions))
 	state.resources.provisions = int(state.resources.provisions) - eaten
+	# Hungry once the stores are empty, fed again once there is a little food in stock. The gap keeps a farm
+	# that only just keeps up from switching it on and off.
 	var was_hungry: bool = state.hungry
-	state.hungry = eaten < whole
-	if state.hungry and not was_hungry:
+	var provisions := int(state.resources.provisions)
+	if eaten < whole or (provisions <= 0 and food_per_hour() > 0.0):
+		state.hungry = true
+	elif provisions >= FED_AGAIN or food_per_hour() <= 0.0:
+		state.hungry = false
+	var last_news: float = state.carry.get("hunger_news", -INF)
+	if state.hungry and not was_hungry and state.clock - last_news >= HUNGER_NEWS_GAP:
+		state.carry["hunger_news"] = state.clock
 		_news("The provisions ran out. Hungry fighters fight worse. Build a farm or buy food at the tavern.", "bad",
 			{"tab": "Tavern"})
 
@@ -514,6 +556,17 @@ func region_locked_reason(region: String) -> String:
 	return "To reach %s, %s." % [r.name, " and ".join(parts)] if not parts.is_empty() else ""
 
 
+## Real seconds until a wound heals. A bed in the infirmary makes it heal faster.
+func heal_seconds(f: Dictionary) -> float:
+	if not Progression.is_wounded(f):
+		return 0.0
+	var left := maxf(float(f.wound.until) - state.clock, 0.0)
+	var ward := StrongholdRules.infirmary(state)
+	if not ward.is_empty() and patients().any(func(p: Dictionary) -> bool: return p.id == f.id):
+		left /= float(ward.speed)
+	return left
+
+
 ## The fighter wearing an item, or "".
 func worn_by(item_id: String) -> String:
 	for fighter_id in state.fighters:
@@ -526,8 +579,10 @@ func worn_by(item_id: String) -> String:
 ## The fighter who gains most from an item. Returns {"fighter", "slot", "gain"} or {}.
 func best_upgrade(item: Dictionary) -> Dictionary:
 	var best := {}
+	if item.get("trophy", false):
+		return best
 	for fighter_id in state.fighters:
-		var fit := FighterStats.best_fit(state.fighters[fighter_id], state.armory, item)
+		var fit := FighterStats.best_fit(state.fighters[fighter_id], state.armory, item, {}, company_stats())
 		if fit.problem != "" or fit.get("worn", false) or fit.power_before <= 0:
 			continue
 		var gain: float = float(fit.power_after - fit.power_before) / fit.power_before
@@ -560,11 +615,11 @@ func upgrades_for(fighter_id: String, only_fresh: bool = false) -> Array:
 			worn[other.equipment[slot]] = true
 	var out: Array = []
 	for item in state.armory.values():
-		if worn.has(item.id) or not CompanyRules.is_wearable(item):
+		if worn.has(item.id) or not CompanyRules.is_wearable(item) or item.get("trophy", false):
 			continue
 		if only_fresh and not item.get("fresh", false):
 			continue
-		var fit := FighterStats.best_fit(f, state.armory, item, current)
+		var fit := FighterStats.best_fit(f, state.armory, item, current, company_stats())
 		if fit.problem != "" or fit.get("worn", false) or fit.power_before <= 0:
 			continue
 		var gain: float = float(fit.power_after - fit.power_before) / fit.power_before
@@ -723,7 +778,11 @@ func attention() -> Array:
 	if ready > 0:
 		out.append({"id": "ready", "text": "%d ready to raid" % ready, "tone": "info", "count": 0, "tab": "War Table",
 			"tip": "Fighters at home drill slowly. Raids give more XP and loot.", "link": {"tab": "War Table"}})
-	return out
+	# Only a few chips fit: bad news first, then warnings, then good news, then hints. Same order within a tone.
+	var sorted: Array = []
+	for tone in ["bad", "warn", "good", "info"]:
+		sorted.append_array(out.filter(func(entry: Dictionary) -> bool: return entry.tone == tone))
+	return sorted
 
 
 ## A rough guess of how a place goes for your strongest warband: {"chance", "word", "tone"}.
@@ -776,8 +835,14 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 	_last_texts[fingerprint] = now
 	if item.get("rarity", "") in ["Magic", "Rare", "Unique"]:
 		state.seen[fingerprint] = true
+	var counted := _currency_count(item)
+	if counted == 0:
+		return {"ok": false, "reason": "These %d %s are already counted. New ones count when the stack grows." % [
+			int(item.stack_size), item.name]}
 
 	var stored := item.duplicate(true)
+	if counted > 0:
+		stored.stack_size = counted
 	stored.erase("building")
 	stored.id = str(state.next_item_id)
 	state.next_item_id += 1
@@ -793,6 +858,7 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 		into.stack_size = int(into.get("stack_size", 1)) + int(stored.get("stack_size", 1))
 		into.fresh = true
 		into.arrived_at = now
+		into.value = ItemRules.value_of(into)
 		state.armory.erase(stored.id)
 		stored = into
 
@@ -817,10 +883,32 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 	elif CompanyRules.is_wearable(stored):
 		_news("%s arrived in the armory. Nobody gets stronger from it right now." % stored.name, "item", {"tab": "Company"})
 	else:
-		var count := " (%d now)" % int(stored.stack_size) if int(stored.get("stack_size", 1)) > 1 else ""
+		var count := ""
+		if counted > 0:
+			count = " (+%d, %d now)" % [counted, int(stored.stack_size)]
+		elif int(stored.get("stack_size", 1)) > 1:
+			count = " (%d now)" % int(stored.stack_size)
 		_news("%s went to the stash%s. %s." % [stored.name, count, stash_use(stored)], "item", {"tab": "Company"})
 	item_arrived.emit(event)
 	return {"ok": true, "event": event}
+
+
+## How many of a currency stack are new. In PoE2 every pickup joins the same stack, so Ctrl+B on it again
+## shows the whole stack: only the growth since the last time counts. A smaller stack (some were spent in
+## PoE2) counts as one. -1 for anything that is not a stack of currency; 0 when nothing is new.
+func _currency_count(item: Dictionary) -> int:
+	if not ItemRules.is_currency(item) or int(item.get("max_stack", 1)) <= 1:
+		return -1
+	# Keyed by name and stack limit: the inventory, a stash tab and the currency tab each have their own stack.
+	var key := "%s/%d" % [item.name, int(item.max_stack)]
+	var size := int(item.get("stack_size", 1))
+	var last := int(state.currency_seen.get(key, 0))
+	state.currency_seen[key] = size
+	if last <= 0:
+		return size
+	if size > last:
+		return size - last
+	return 0 if size == last else 1
 
 
 ## Currency of the same name joins the stack already in the stash. Returns that item's id, or "".
@@ -866,7 +954,7 @@ func _equip(fighter_id: String, item_id: String, slot: String) -> Dictionary:
 	if owner != "" and state.fighters[owner].status == "run":
 		return {"ok": false, "reason": "%s is on a raid with it." % _first(state.fighters[owner].name)}
 	if slot == "":
-		var fit := FighterStats.best_fit(f, state.armory, item)
+		var fit := FighterStats.best_fit(f, state.armory, item, {}, company_stats())
 		if fit.problem != "":
 			return {"ok": false, "reason": "%s: %s" % [item.name, fit.problem]}
 		slot = fit.slot
@@ -992,7 +1080,8 @@ func _cancel_build(building_id: String) -> Dictionary:
 		if key == "gold":
 			state.gold += price[key]
 		else:
-			_store(key, int(price[key]))
+			# A refund may go past the storage cap: you get back exactly what you paid.
+			state.resources[key] = int(state.resources[key]) + int(price[key])
 	if int(b.level) == 0:
 		state.buildings.erase(building_id)
 	else:
@@ -1012,7 +1101,11 @@ func _demolish(building_id: String) -> Dictionary:
 		if key == "gold":
 			state.gold += half
 		else:
-			_store(key, half)
+			state.resources[key] = int(state.resources[key]) + half
+	if b.kind == "trophy_hall":
+		# The uniques on display go back to the armory, so they can be worn or sold again.
+		for item in state.armory.values():
+			item.trophy = false
 	state.buildings.erase(building_id)
 	_news("The %s was torn down. Its workers are free again." % StrongholdRules.building_name(b.kind).to_lower(), "info",
 		{"tab": "Stronghold"})
@@ -1327,7 +1420,7 @@ func _resolve_raid() -> void:
 			_level_news(f)
 		var wound := {}
 		if summary.down or (summary.lowest < 0.35 and rng.randf() < 0.6):
-			wound = Progression.make_wound(summary.down, state.clock, FighterStats.compute(f, state.armory).wound_recovery, rng)
+			wound = Progression.make_wound(summary.down, state.clock, FighterStats.compute(f, state.armory, company_stats()).wound_recovery, rng)
 			f.wound = wound
 		lines.append({
 			"id": f.id, "name": f.name, "dealt": summary.dealt, "taken": summary.taken, "kills": summary.kills,
@@ -1472,6 +1565,7 @@ func _use_one(item_id: String) -> void:
 		state.armory.erase(item_id)
 	else:
 		item.stack_size = left
+		item.value = ItemRules.value_of(item)
 
 
 func _trade(resource: String, lots: int) -> Dictionary:
@@ -1725,7 +1819,7 @@ func _finish_run(run_id: String) -> void:
 			_level_news(f)
 		var wound := {}
 		if summary.down or (summary.lowest < 0.35 and rng.randf() < 0.6):
-			var recovery: float = FighterStats.compute(f, state.armory).wound_recovery
+			var recovery: float = FighterStats.compute(f, state.armory, company_stats()).wound_recovery
 			wound = Progression.make_wound(summary.down, state.clock, recovery, rng)
 			f.wound = wound
 		lines.append({
@@ -1857,6 +1951,7 @@ func new_state() -> Dictionary:
 		"news": [],
 		"sold": [],
 		"banners": [],
+		"currency_seen": {},
 		"raid": RaidRules.new_state(),
 		"stats": new_stats(),
 		"created_at": now,
@@ -2014,6 +2109,8 @@ func _normalize(data: Dictionary) -> Dictionary:
 		var walls: Dictionary = StrongholdRules.new_buildings().walls
 		walls.level = clampi(int(data.buildings.get("keep", {}).get("level", 1)), 1, StrongholdRules.max_level("walls"))
 		data.buildings["walls"] = walls
+	for currency in data.currency_seen:
+		data.currency_seen[currency] = int(data.currency_seen[currency])
 	var raid: Dictionary = data.raid
 	for key in RaidRules.new_state():
 		if not raid.has(key):
