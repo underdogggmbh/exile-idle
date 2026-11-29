@@ -72,7 +72,8 @@ func _ready() -> void:
 	_welcome_back.call_deferred()
 
 
-## Goes where a link points: {"tab", "fighter", "location", "reports", "expeditions", "building", "empty_plot"}.
+## Goes where a link points: {"tab", "fighter", "location", "reports", "expeditions", "building", "empty_plot",
+## "library_fighter"}.
 func go(link: Dictionary) -> void:
 	var tab: String = link.get("tab", "")
 	if not _screens.has(tab):
@@ -88,6 +89,8 @@ func go(link: Dictionary) -> void:
 		_war.show_expeditions()
 	if link.has("building"):
 		_stronghold.select(link.building)
+	if link.has("library_fighter"):
+		_stronghold.pick_library_fighter(link.library_fighter)
 	if link.get("empty_plot", false):
 		_stronghold.select_empty_plot()
 

@@ -79,6 +79,21 @@ func _skills_change_stats() -> void:
 	check("a speed support casts faster", supported.speed > bones.speed, true)
 	check("an area support hits one more", supported.splash, 2)
 
+	# Spells need a wand, staff or sceptre for full damage, and never lower a wand's own spell level.
+	var wand_item: Dictionary = _gems("items_advanced.txt")["The Wicked Quill"]
+	wand_item.id = "quill"
+	var wand_level: int = FighterStats.item_stats(wand_item).weapon.skill_level
+	var with_wand: Dictionary = f.duplicate(true)
+	with_wand.equipment.weapon = "quill"
+	with_wand.skill = {"name": "Fireball", "tags": SkillRules.SKILL_BOOK.Fireball, "level": 1, "supports": []}
+	var wand_fire := FighterStats.compute(with_wand, {"quill": wand_item})
+	check("the wand has a spell level of its own", wand_level > 1, true)
+	check("a low gem casts at the wand's level", wand_fire.skill_level, wand_level)
+	f.skill = {"name": "Fireball", "tags": SkillRules.SKILL_BOOK.Fireball, "level": 10, "supports": []}
+	var bare := FighterStats.compute(f, {})
+	with_wand.skill = f.skill
+	check("a spell is weaker without a wand", bare.dps < FighterStats.compute(with_wand, {"quill": wand_item}).dps, true)
+
 	f.skill = {"name": "Lightning Arrow", "tags": SkillRules.SKILL_BOOK["Lightning Arrow"], "level": 5, "supports": []}
 	var no_bow := FighterStats.compute(f, {})
 	check("a bow skill without a bow does nothing", no_bow.skill_problem, "Needs a bow.")
@@ -140,18 +155,28 @@ func _library_actions() -> void:
 	check("now Lightning Arrow works", hold.learn_skill(poacher, ids["Lightning Arrow"]).ok, true)
 	check("its level comes from the gem", int(s.fighters[poacher].skill.level), 6)
 	check("cutting needs a skill the weapon fits", hold.cut_gem(poacher, ids["Uncut Skill Gem (Level 3)"], "Boneshatter").ok, false)
+	check("cutting the same skill again", hold.cut_gem(poacher, ids["Uncut Skill Gem (Level 3)"], "Lightning Arrow").ok, true)
+	check("never lowers it", int(s.fighters[poacher].skill.level), 6)
 
 	check("a support goes on the skill", hold.add_support(poacher, ids["Martial Tempo"]).ok, true)
 	check("level 1 library fits one", hold.add_support(poacher, ids["Brutality II"]).ok, false)
 	check("an uncut support needs a pick", hold.add_support(witch, ids["Uncut Support Gem (Level 1)"]).ok, false)
+	check("the library suggests what helps", hold.library_suggestions().is_empty(), false)
 	check("engrave it as Area", hold.add_support(witch, ids["Uncut Support Gem (Level 1)"], "area").ok, true)
 	check("Unearth hits two more now", hold.stats_of(witch).splash, 2)
 	check("take the support off", hold.remove_support(poacher, 0).ok, true)
+	check("minion supports are not offered for a bow skill", SkillRules.useful_supports(s.fighters[poacher].skill).has("minion"), false)
 	check("then Brutality fits", hold.add_support(poacher, ids["Brutality II"]).ok, true)
 	check("Brutality is tier 2", int(s.fighters[poacher].skill.supports[0].tier), 2)
 
 	check("spirit gems cut into buffs", hold.cut_gem(_fighter("farmhand"), ids["Uncut Spirit Gem (Level 10)"], "Herald of Ash").ok, true)
 	check("a buff adds damage", hold.stats_of(_fighter("farmhand")).dps > 0, true)
+
+	# A weapon change that breaks a skill is in the news.
+	check("take the bow off", hold.unequip(poacher, "weapon").ok, true)
+	check("the news says the skill stopped", s.news[0].text.contains("stopped working"), true)
+	check("put it back", hold.equip(poacher, bow, "weapon").ok, true)
+	check("the news says it works again", s.news[0].text.contains("works again"), true)
 
 	var loaded: Dictionary = hold._normalize(JSON.parse_string(JSON.stringify(s)))
 	check("skills survive a save", loaded.fighters[witch].skill.name, "Unearth")

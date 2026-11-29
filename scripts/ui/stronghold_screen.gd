@@ -606,60 +606,106 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 	buttons.add_theme_constant_override("h_separation", 6)
 	buttons.add_theme_constant_override("v_separation", 4)
 	info.add_child(buttons)
+	var reasons := PackedStringArray()
+	var count := " (x%d)" % int(item.stack_size) if int(item.get("stack_size", 1)) > 1 else ""
 	match gem.kind:
 		"skill":
 			sub.text = "Skill gem, level %d: %s" % [gem.level, ", ".join(PackedStringArray(gem.tags))]
 			var trial := {"name": gem.name, "tags": gem.tags, "level": gem.level, "supports": skill.get("supports", [])}
+			if not skill.is_empty() and skill.name == gem.name:
+				trial.level = maxi(int(gem.level), int(skill.level))
 			var problem := SkillRules.problem(trial, weapon[0], weapon[1])
-			var teach := UiKit.button("Teach %s" % first, func() -> void: _replace_skill(f, gem.name,
-				func() -> void: Stronghold.learn_skill(f.id, item.id)))
-			teach.tooltip_text = SkillRules.describe(trial) if problem == "" else "%s: %s" % [first, problem.to_lower()]
+			var teach := UiKit.button("Teach %s%s" % [first, _power_words(f, trial) if problem == "" else ""],
+				func() -> void: _replace_skill(f, gem.name, func() -> void: Stronghold.learn_skill(f.id, item.id)))
+			teach.tooltip_text = SkillRules.describe(trial)
 			teach.disabled = problem != ""
+			if problem != "":
+				reasons.append("%s cannot use it: %s" % [first, problem.to_lower()])
 			buttons.add_child(teach)
 		"uncut_skill", "uncut_spirit":
-			sub.text = "Uncut gem, level %d" % gem.level
+			sub.text = "Uncut %sgem, level %d%s" % ["spirit " if gem.kind == "uncut_spirit" else "", gem.level, count]
 			if not skill.is_empty():
 				var problem := Stronghold.level_problem(f, gem)
-				var up := UiKit.button("Level %s to %d" % [skill.name, clampi(maxi(int(skill.level) + 1, int(gem.level)), 1, SkillRules.MAX_LEVEL)],
+				var trial: Dictionary = skill.duplicate(true)
+				trial.level = clampi(maxi(int(skill.level) + 1, int(gem.level)), 1, SkillRules.MAX_LEVEL)
+				var up := UiKit.button("Level %s to %d%s" % [skill.name, trial.level, _power_words(f, trial) if problem == "" else ""],
 					func() -> void: Stronghold.level_skill(f.id, item.id))
 				up.disabled = problem != ""
-				up.tooltip_text = problem if problem != "" else "Uses the gem."
+				up.tooltip_text = "Uses the gem."
+				if problem != "":
+					reasons.append(problem)
 				buttons.add_child(up)
 			var cut := UiKit.quiet("Cut into a new skill" if not skill.is_empty() else "Cut into a skill", func() -> void:
 				_cutting = "" if _cutting == item.id else item.id
 				refresh())
 			buttons.add_child(cut)
 			if _cutting == item.id:
-				var choices := SkillRules.cuttable(weapon[0], weapon[1], gem.kind)
+				var choices: Array = SkillRules.cuttable(weapon[0], weapon[1], gem.kind).filter(
+					func(skill_name: String) -> bool: return skill.is_empty() or skill_name != skill.name)
 				if choices.is_empty():
-					buttons.add_child(UiKit.label("Nothing fits %s's weapon." % first, UiKit.SMALL, Tiles.WARN))
+					reasons.append("Nothing new fits %s's weapon." % first)
 				for skill_name in choices:
-					var trial := {"name": skill_name, "tags": SkillRules.SKILL_BOOK[skill_name], "level": gem.level, "supports": []}
-					var pick := UiKit.button(skill_name, func() -> void: _replace_skill(f, skill_name,
+					var trial := {"name": skill_name, "tags": SkillRules.SKILL_BOOK[skill_name], "level": gem.level,
+						"supports": skill.get("supports", [])}
+					var pick := UiKit.button(skill_name + _power_words(f, trial, true), func() -> void: _replace_skill(f, skill_name,
 						func() -> void: Stronghold.cut_gem(f.id, item.id, skill_name)))
 					pick.add_theme_font_size_override("font_size", UiKit.SMALL)
 					pick.tooltip_text = "Level %d. %s" % [gem.level, SkillRules.describe(trial)]
 					buttons.add_child(pick)
 		"support", "uncut_support":
 			var full: bool = skill.is_empty() or skill.supports.size() >= room
-			var why := "%s needs a skill first." % first if skill.is_empty() else "No room: the library fits %d per skill." % room
+			if full:
+				reasons.append("%s needs a skill first." % first if skill.is_empty() else "No room: the library fits %d per skill." % room)
 			if gem.kind == "support":
-				var entry := {"effect": SkillRules.support_effect(gem), "tier": gem.tier}
-				sub.text = "Support gem: %s" % SkillRules.support_text(entry)
-				var add := UiKit.button("Add to %s" % skill.get("name", "a skill"), func() -> void: Stronghold.add_support(f.id, item.id))
-				add.disabled = full
-				add.tooltip_text = why if full else SkillRules.support_text(entry)
+				var entry := {"name": gem.name, "effect": SkillRules.support_effect(gem), "tier": gem.tier}
+				sub.text = "Support gem: %s%s" % [SkillRules.support_text(entry), count]
+				var useless: bool = not full and not entry.effect in SkillRules.useful_supports(skill)
+				if useless:
+					reasons.append("It does nothing for %s." % skill.name)
+				var trial: Dictionary = skill.duplicate(true)
+				if not full:
+					trial.supports.append(entry)
+				var add := UiKit.button("Add to %s%s" % [skill.get("name", "a skill"), _power_words(f, trial) if not full and not useless else ""],
+					func() -> void: Stronghold.add_support(f.id, item.id))
+				add.disabled = full or useless
+				add.tooltip_text = SkillRules.support_text(entry)
 				buttons.add_child(add)
 			else:
-				sub.text = "Uncut support gem: engrave it as"
+				sub.text = "Uncut support gem%s: engrave it as" % count
 				for effect in SkillRules.ENGRAVE:
-					var entry := {"effect": effect, "tier": gem.tier}
-					var engrave := UiKit.button(SkillRules.SUPPORTS[effect].name, func() -> void: Stronghold.add_support(f.id, item.id, effect))
+					if not skill.is_empty() and not effect in SkillRules.useful_supports(skill):
+						continue
+					var entry := {"name": SkillRules.SUPPORTS[effect].name, "effect": effect, "tier": gem.tier}
+					var trial: Dictionary = skill.duplicate(true)
+					if not full:
+						trial.supports.append(entry)
+					var engrave := UiKit.button(SkillRules.SUPPORTS[effect].name + (_power_words(f, trial, true) if not full else ""),
+						func() -> void: Stronghold.add_support(f.id, item.id, effect))
 					engrave.add_theme_font_size_override("font_size", UiKit.SMALL)
 					engrave.disabled = full
-					engrave.tooltip_text = why if full else SkillRules.support_text(entry)
+					engrave.tooltip_text = SkillRules.support_text(entry)
 					buttons.add_child(engrave)
+	if not reasons.is_empty():
+		info.add_child(_wrapped(reasons[0], UiKit.SMALL, Tiles.WARN))
 	return card
+
+
+## " (+12% power)" for what this skill would do to the fighter, so no button makes someone weaker unseen.
+func _power_words(f: Dictionary, skill: Dictionary, short: bool = false) -> String:
+	var extra := Stronghold.company_stats()
+	var before: int = FighterStats.compute(f, Stronghold.state.armory, extra).power
+	var trial: Dictionary = f.duplicate(true)
+	trial.skill = skill
+	var after: int = FighterStats.compute(trial, Stronghold.state.armory, extra).power
+	var change := UiKit.percent_change(before, after)
+	return " (%s)" % change if short else " (%s power)" % change
+
+
+## The library opens on this fighter (from a news line or a chip).
+func pick_library_fighter(fighter_id: String) -> void:
+	_skill_fighter = fighter_id
+	_cutting = ""
+	refresh()
 
 
 ## Asks first when a fighter would lose the skill they have.

@@ -444,7 +444,10 @@ func _stat_sheet(stats: Dictionary) -> Control:
 	var f: Dictionary = Stronghold.state.fighters.get(selected, {})
 	if stats.skill_name != "":
 		var skill_tip: String = SkillRules.describe(f.get("skill", {})) if stats.skill_problem == "" else "Not working: " + stats.skill_problem.to_lower()
-		col.add_child(_stat_row("Skill", "%s %d" % [stats.skill_name, stats.skill_level],
+		var skill_value := "%s %d" % [stats.skill_name, stats.skill_level]
+		if stats.skill_problem != "":
+			skill_value += " (%s)" % stats.skill_problem.to_lower().trim_suffix(".")
+		col.add_child(_stat_row("Skill", skill_value,
 			Tiles.GOOD if stats.skill_problem == "" else Tiles.WARN, skill_tip + "\n" + UiKit.TIPS.skill))
 	else:
 		col.add_child(_stat_row("Skill", "none", Tiles.TEXT_DIM, "Teach a skill at the library with a PoE2 skill gem.\n" + UiKit.TIPS.skill))

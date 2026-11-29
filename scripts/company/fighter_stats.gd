@@ -68,11 +68,16 @@ static func compute(fighter: Dictionary, armory: Dictionary, extra: Dictionary =
 			effects = SkillRules.effects(skill)
 			_merge(mods, effects.buff)
 			if effects.kind == "spell":
+				# A wand, staff or sceptre casts the learned spell at least at its own skill level; without
+				# one the spell is weaker, so gems never replace gear.
+				var focus: bool = weapon.role == "caster"
 				weapon = weapon.duplicate()
 				weapon.role = "caster"
-				weapon.skill_level = effects.level
+				weapon.skill_level = maxi(int(effects.level), int(weapon.get("skill_level", 0))) if focus else int(effects.level)
 				weapon.skill_name = skill.name
 				weapon.element = effects.element
+				if not focus:
+					effects.spell_scale = SkillRules.SPELL_WITHOUT_FOCUS
 
 	var m := func(key: String) -> float: return mods.get(key, 0.0)
 	var attributes := {
@@ -104,7 +109,7 @@ static func compute(fighter: Dictionary, armory: Dictionary, extra: Dictionary =
 	_damage(out, weapon, mods, attributes, effects)
 
 	out.skill_name = str(skill.get("name", ""))
-	out.skill_level = int(skill.get("level", 0))
+	out.skill_level = int(weapon.skill_level) if effects.get("kind", "") == "spell" else int(skill.get("level", 0))
 	out.skill_problem = skill_problem
 	out.splash = int(effects.get("splash", 0))
 	out.minions = int(effects.get("minions", 0))
@@ -187,7 +192,7 @@ static func _damage(out: Dictionary, weapon: Dictionary, mods: Dictionary, attri
 			hit_total += hit_by_type[kind]
 		for kind in effects.extra:
 			hit_by_type[kind] = hit_by_type.get(kind, 0.0) + hit_total * float(effects.extra[kind])
-		var more := 1.0 + float(effects.more_damage) / 100.0
+		var more := (1.0 + float(effects.more_damage) / 100.0) * float(effects.get("spell_scale", 1.0))
 		for kind in hit_by_type:
 			hit_by_type[kind] *= more
 	for kind in hit_by_type:

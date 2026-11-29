@@ -69,8 +69,9 @@ const SUPPORTS := {
 }
 ## What an uncut support gem can be engraved as, in this order on the screen.
 const ENGRAVE := ["damage", "speed", "area", "crit", "life", "fire", "cold", "lightning", "minion"]
-## Effects that matter for this kind of skill, so supports that do nothing are not offered.
 const SPLASH_SHARE := 0.4
+## A spell cast without a wand, staff or sceptre does this share of its damage.
+const SPELL_WITHOUT_FOCUS := 0.6
 const MAX_SPLASH := 3
 const MINION_NAMES := [["zombie", "Zombie"], ["skelet", "Skeleton"], ["unearth", "Bone Construct"], ["bone", "Bone Construct"],
 	["spectre", "Spectre"], ["golem", "Golem"]]
@@ -229,6 +230,16 @@ static func effects(skill: Dictionary) -> Dictionary:
 	return out
 
 
+## Support effects that do something for this skill, so the library never offers a wasted one.
+static func useful_supports(skill: Dictionary) -> Array:
+	var out: Array = []
+	for effect in SUPPORTS:
+		if effect == "minion" and not "Minion" in skill.get("tags", []):
+			continue
+		out.append(effect)
+	return out
+
+
 ## A support's strength: its base value, a quarter more per tier above the first.
 static func support_value(support: Dictionary) -> float:
 	var base: float = SUPPORTS.get(support.get("effect", "damage"), SUPPORTS.damage).value
@@ -255,13 +266,13 @@ static func describe(skill: Dictionary) -> String:
 		"attack":
 			parts.append("%d%% more attack damage" % roundi(e.more_damage))
 		"buff":
-			parts.append("%d%% more damage and defences" % roundi(5.0 + e.level))
+			parts.append("%d%% increased damage and defences" % roundi(5.0 + e.level))
 	for element in e.extra:
 		parts.append("adds %d%% as %s" % [roundi(float(e.extra[element]) * 100.0), element])
 	if e.splash > 0:
 		parts.append("hits %d more %s nearby" % [e.splash, "enemy" if e.splash == 1 else "enemies"])
 	if e.minions > 0:
-		parts.append("%d %s%s fight in front" % [e.minions, minion_name(skill), "" if e.minions == 1 else "s"])
+		parts.append("%d %s%s in front" % [e.minions, minion_name(skill), " fights" if e.minions == 1 else "s fight"])
 	if e.kind == "spell" and e.more_damage > 0.0:
 		parts.append("%d%% more damage" % roundi(e.more_damage))
 	if e.more_speed > 0.0:

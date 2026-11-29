@@ -85,6 +85,9 @@ static func action_possible(action: Dictionary) -> bool:
 			return Stronghold.state.sold.any(func(e: Dictionary) -> bool: return str(e.item.id) == action.item)
 		"send_run":
 			return action.members.all(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
+		"learn", "level_skill", "support":
+			var f: Dictionary = Stronghold.state.fighters.get(action.fighter, {})
+			return not f.is_empty() and f.status != "run" and Stronghold.state.armory.has(action.item)
 		"tribute":
 			var incoming: Dictionary = Stronghold.state.raid.incoming
 			return not incoming.is_empty() and is_equal_approx(float(action.get("raid", -1.0)), float(incoming.seen)) \

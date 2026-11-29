@@ -767,13 +767,16 @@ func attention() -> Array:
 		out.append({"id": "treat", "text": "Treat %s" % _first(patient.name), "tone": "info", "count": 0, "tab": "Company",
 			"tip": "A spare flask in the armory can shorten %s's wound." % _first(patient.name),
 			"link": {"tab": "Company", "fighter": patient.id}})
-	var library := StrongholdRules.single(state, "library")
-	if not library.is_empty():
-		var gems: int = state.armory.values().filter(func(i: Dictionary) -> bool: return not SkillRules.gem_info(i).is_empty()).size()
-		if gems > 0:
-			out.append({"id": "gems", "text": _plural(gems, "gem") + " for the library", "tone": "info", "count": 0,
-				"tab": "Stronghold", "link": {"tab": "Stronghold", "building": library.id},
-				"tip": "Teach a fighter a skill, level it up, or add a support."})
+	var ideas := library_suggestions()
+	if not ideas.is_empty():
+		var idea: Dictionary = ideas[0]
+		var gains: int = ideas.filter(func(i: Dictionary) -> bool: return float(i.gain) > 0.0).size()
+		out.append({"id": "gems", "text": "Library: " + str(idea.text).substr(0, 1).to_lower() + str(idea.text).substr(1),
+			"tone": "good" if gains > 0 else "info", "count": gains, "tab": "Stronghold",
+			"link": {"tab": "Stronghold", "building": StrongholdRules.single(state, "library").id, "library_fighter": idea.fighter},
+			"tip": "Gems in the stash can make your fighters stronger at the library." + (
+				"\n+%d%% power for %s." % [roundi(float(idea.gain) * 100.0), _first(state.fighters[idea.fighter].name)]
+				if float(idea.gain) > 0.0 else "")})
 	var waystones: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return ItemStats.category(i) == "waystone")
 	if not waystones.is_empty() and StrongholdRules.level(state, "war_table") >= EXPEDITION_WAR_TABLE:
 		out.append({"id": "waystones", "text": "Expedition ready", "tone": "info", "count": 0, "tab": "War Table",
@@ -893,7 +896,17 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 			count = " (+%d, %d now)" % [counted, int(stored.stack_size)]
 		elif int(stored.get("stack_size", 1)) > 1:
 			count = " (%d now)" % int(stored.stack_size)
-		_news("%s went to the stash%s. %s." % [stored.name, count, stash_use(stored)], "item", {"tab": "Company"})
+		var hint := stash_use(stored)
+		var action := {}
+		var link := {"tab": "Company"}
+		if not SkillRules.gem_info(stored).is_empty():
+			for idea in library_suggestions():
+				if idea.item == stored.id:
+					hint = idea.text + (" (+%d%% power)" % roundi(float(idea.gain) * 100.0) if float(idea.gain) > 0.0 else "")
+					action = idea.action
+					link = {"tab": "Stronghold", "building": StrongholdRules.single(state, "library").id, "library_fighter": idea.fighter}
+					break
+		_news("%s went to the stash%s. %s." % [stored.name, count, hint], "item", link, action)
 	item_arrived.emit(event)
 	return {"ok": true, "event": event}
 
@@ -918,10 +931,11 @@ func _currency_count(item: Dictionary) -> int:
 
 ## Currency of the same name joins the stack already in the stash. Returns that item's id, or "".
 func _stack_target(item: Dictionary) -> String:
-	if not ItemRules.is_currency(item) or int(item.get("max_stack", 1)) <= 1:
+	var uncut := str(item.get("item_class", "")).begins_with("Uncut")
+	if not uncut and (not ItemRules.is_currency(item) or int(item.get("max_stack", 1)) <= 1):
 		return ""
 	for other in state.armory.values():
-		if other.id != item.id and other.name == item.name and ItemRules.is_currency(other):
+		if other.id != item.id and other.name == item.name and (ItemRules.is_currency(other) or uncut):
 			return other.id
 	return ""
 
@@ -949,6 +963,25 @@ func stash_use(item: Dictionary) -> String:
 func _equip(fighter_id: String, item_id: String, slot: String) -> Dictionary:
 	if not state.fighters.has(fighter_id) or not state.armory.has(item_id):
 		return {"ok": false}
+	var skill_before := skill_problem(state.fighters[fighter_id])
+	var result := _equip_now(fighter_id, item_id, slot)
+	if result.get("ok", false):
+		_skill_news(state.fighters[fighter_id], skill_before)
+	return result
+
+
+## Says so when a weapon change makes a fighter's skill stop or start working.
+func _skill_news(f: Dictionary, before: String) -> void:
+	var now := skill_problem(f)
+	if now == before:
+		return
+	if now != "":
+		_news("%s's %s stopped working: %s" % [_first(f.name), f.skill.name, now.to_lower()], "bad", {"tab": "Company", "fighter": f.id})
+	elif before != "":
+		_news("%s's %s works again." % [_first(f.name), f.skill.name], "info", {"tab": "Company", "fighter": f.id})
+
+
+func _equip_now(fighter_id: String, item_id: String, slot: String) -> Dictionary:
 	var f: Dictionary = state.fighters[fighter_id]
 	var item: Dictionary = state.armory[item_id]
 	if f.status == "run":
@@ -1004,6 +1037,15 @@ func _equip_best(fighter_id: String) -> Dictionary:
 
 
 func _unequip(fighter_id: String, slot: String) -> Dictionary:
+	var f: Dictionary = state.fighters.get(fighter_id, {})
+	var skill_before := skill_problem(f) if not f.is_empty() else ""
+	var result := _unequip_now(fighter_id, slot)
+	if result.get("ok", false):
+		_skill_news(f, skill_before)
+	return result
+
+
+func _unequip_now(fighter_id: String, slot: String) -> Dictionary:
 	if not state.fighters.has(fighter_id) or state.fighters[fighter_id].equipment.get(slot, "") == "":
 		return {"ok": false}
 	if state.fighters[fighter_id].status == "run":
@@ -1236,7 +1278,7 @@ func _learn(fighter_id: String, item_id: String) -> Dictionary:
 	if c.has("ok"):
 		return c
 	var f: Dictionary = c.fighter
-	var skill := {"name": c.gem.name, "tags": c.gem.tags.duplicate(), "level": int(c.gem.level),
+	var skill := {"name": c.gem.name, "tags": c.gem.tags.duplicate(), "level": _kept_level(f, c.gem.name, int(c.gem.level)),
 		"supports": f.get("skill", {}).get("supports", [])}
 	var weapon := weapon_of(fighter_id)
 	var problem := SkillRules.problem(skill, weapon[0], weapon[1])
@@ -1257,10 +1299,99 @@ func _cut(fighter_id: String, item_id: String, skill_name: String) -> Dictionary
 	if not skill_name in SkillRules.cuttable(weapon[0], weapon[1], c.gem.kind):
 		return {"ok": false, "reason": "%s cannot use %s with this weapon." % [_first(f.name), skill_name]}
 	f.skill = {"name": skill_name, "tags": SkillRules.SKILL_BOOK[skill_name].duplicate(),
-		"level": clampi(int(c.gem.level), 1, SkillRules.MAX_LEVEL), "supports": f.get("skill", {}).get("supports", [])}
+		"level": _kept_level(f, skill_name, clampi(int(c.gem.level), 1, SkillRules.MAX_LEVEL)),
+		"supports": f.get("skill", {}).get("supports", [])}
 	_use_one(item_id)
 	_news("%s learned %s (level %d)." % [_first(f.name), skill_name, f.skill.level], "level", {"tab": "Company", "fighter": f.id})
 	return {"ok": true}
+
+
+## Learning the skill a fighter already has never lowers it.
+func _kept_level(f: Dictionary, skill_name: String, level: int) -> int:
+	var skill: Dictionary = f.get("skill", {})
+	if not skill.is_empty() and skill.name == skill_name:
+		return maxi(level, int(skill.level))
+	return level
+
+
+## Why a fighter's skill does not work with the weapon they hold now, or "".
+func skill_problem(f: Dictionary) -> String:
+	var skill: Dictionary = f.get("skill", {})
+	if skill.is_empty():
+		return ""
+	var weapon := weapon_of(f.id)
+	return SkillRules.problem(skill, weapon[0], weapon[1])
+
+
+## What the library could do right now: [{"fighter", "item", "type", "text", "gain", "action"}], best first.
+## type: "learn", "level_skill", "support" (one click, with an apply() action), or "cut", "engrave" (a choice).
+func library_suggestions() -> Array:
+	var library := StrongholdRules.single(state, "library")
+	var out: Array = []
+	if library.is_empty():
+		return out
+	var gems: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return not SkillRules.gem_info(i).is_empty())
+	if gems.is_empty():
+		return out
+	var room := SkillRules.support_slots(int(library.level))
+	var extra := company_stats()
+	for f in state.fighters.values():
+		if f.status == "run":
+			continue
+		var first := _first(f.name)
+		var skill: Dictionary = f.get("skill", {})
+		var weapon := weapon_of(f.id)
+		var before: int = FighterStats.compute(f, state.armory, extra).power
+		var choices_offered := {}
+		for item in gems.slice(0, 30):
+			var gem := SkillRules.gem_info(item)
+			var trial := {}
+			var entry := {}
+			match gem.kind:
+				"skill":
+					trial = {"name": gem.name, "tags": gem.tags, "level": _kept_level(f, gem.name, int(gem.level)),
+						"supports": skill.get("supports", [])}
+					if SkillRules.problem(trial, weapon[0], weapon[1]) != "":
+						continue
+					entry = {"type": "learn", "text": "Teach %s %s" % [first, gem.name],
+						"action": {"type": "learn", "fighter": f.id, "item": item.id, "label": "Teach %s" % first}}
+				"uncut_skill", "uncut_spirit":
+					if skill.is_empty():
+						if gem.kind == "uncut_skill" and not choices_offered.has("cut"):
+							choices_offered.cut = true
+							out.append({"fighter": f.id, "item": item.id, "type": "cut", "gain": 0.0,
+								"text": "Cut a skill for %s" % first, "action": {}})
+						continue
+					if level_problem(f, gem) != "":
+						continue
+					trial = skill.duplicate(true)
+					trial.level = clampi(maxi(int(skill.level) + 1, int(gem.level)), 1, SkillRules.MAX_LEVEL)
+					entry = {"type": "level_skill", "text": "Level %s's %s to %d" % [first, skill.name, trial.level],
+						"action": {"type": "level_skill", "fighter": f.id, "item": item.id, "label": "Level %s to %d" % [skill.name, trial.level]}}
+				"support":
+					if skill.is_empty() or skill.supports.size() >= room:
+						continue
+					var support := {"name": gem.name, "effect": SkillRules.support_effect(gem), "tier": int(gem.tier)}
+					if not support.effect in SkillRules.useful_supports(skill):
+						continue
+					trial = skill.duplicate(true)
+					trial.supports.append(support)
+					entry = {"type": "support", "text": "%s on %s's %s" % [gem.name, first, skill.name],
+						"action": {"type": "support", "fighter": f.id, "item": item.id, "label": "Add to %s's %s" % [first, skill.name]}}
+				"uncut_support":
+					if not skill.is_empty() and skill.supports.size() < room and not choices_offered.has("engrave"):
+						choices_offered.engrave = true
+						out.append({"fighter": f.id, "item": item.id, "type": "engrave", "gain": 0.0,
+							"text": "Engrave a support for %s" % first, "action": {}})
+					continue
+			var trial_fighter: Dictionary = f.duplicate(true)
+			trial_fighter.skill = trial
+			var after: int = FighterStats.compute(trial_fighter, state.armory, extra).power
+			if before > 0 and float(after - before) / before > 0.02:
+				entry.merge({"fighter": f.id, "item": item.id, "gain": float(after - before) / before})
+				out.append(entry)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.gain) > float(b.gain))
+	return out
 
 
 ## An uncut gem raises a skill to its level, or by one if it is the same level.
@@ -1308,6 +1439,8 @@ func _support(fighter_id: String, item_id: String, effect: String) -> Dictionary
 		if not effect in SkillRules.ENGRAVE:
 			return {"ok": false, "reason": "Pick what to engrave."}
 		entry = {"name": "%s Support" % SkillRules.SUPPORTS[effect].name, "effect": effect, "tier": int(c.gem.tier)}
+	if not entry.effect in SkillRules.useful_supports(f.skill):
+		return {"ok": false, "reason": "%s does nothing for %s." % [entry.name, f.skill.name]}
 	f.skill.supports.append(entry)
 	_use_one(item_id)
 	_news("%s on %s's %s: %s." % [entry.name, _first(f.name), f.skill.name, SkillRules.support_text(entry)], "level",
