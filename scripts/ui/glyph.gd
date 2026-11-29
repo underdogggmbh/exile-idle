@@ -141,7 +141,9 @@ static func draw_pips(ci: CanvasItem, rect: Rect2, filled: int, total: int, colo
 		if i < filled:
 			ci.draw_rect(box, color)
 		else:
-			ci.draw_rect(box.grow(-1.0), color, false, 2.0)
+			# Hollow: a thin, dimmer outline, so small pips still read as open.
+			var line := clampf(pip * 0.15, 1.0, 2.0)
+			ci.draw_rect(box.grow(-line / 2.0), Color(color, color.a * 0.6), false, line)
 			if i == half:
 				ci.draw_rect(Rect2(box.position + Vector2(0, pip / 2.0), Vector2(pip, pip / 2.0)), color)
 		x += pip + gap

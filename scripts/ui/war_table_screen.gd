@@ -160,8 +160,12 @@ func refresh() -> void:
 		var b: Button = _region_buttons[region]
 		b.set_pressed_no_signal(region == _map.region)
 		var open := Stronghold.region_open(region)
-		b.text = WorldRules.REGIONS[region].name if open else "%s (locked)" % WorldRules.REGIONS[region].name
-		b.tooltip_text = WorldRules.REGIONS[region].text + ("" if open else "\n" + Stronghold.region_locked_reason(region))
+		b.text = WorldRules.REGIONS[region].name
+		# A padlock while it is closed, your flag once its castle is taken.
+		var castle: String = WorldRules.CASTLES[WorldRules.REGION_ORDER.find(region)]
+		b.icon = Tiles.texture(Tiles.LOCKED) if not open else (Tiles.texture(Tiles.WON) if int(Stronghold.state.world[castle].beaten) > 0 else null)
+		b.add_theme_constant_override("icon_max_width", 16)
+		b.tooltip_text = WorldRules.REGIONS[region].text + ("" if open else "\nLocked: " + Stronghold.region_locked_reason(region))
 	UiKit.clear(_body)
 	UiKit.clear(_footer)
 	_scout_label = null

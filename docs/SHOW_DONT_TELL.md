@@ -21,6 +21,12 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   bar shows the most important news of a burst (`UiKit.headline`), the counters carry storage bars and
   warnings, the top bar has the Ctrl+B keycap, modals show give > get, and sounds come in families (a new
   `done_chime.ogg`; bad news rings a low bell). `tests/run_all.sh` now runs the layout check too.
+- **Wave 3 done:** S1, S7, W2, W3, W7, D2, B13, B14, plus the region tabs' padlock and flag from K8. The
+  stronghold map has two road rows below the gate (`WALL_ROW`, `ROWS`) where raiders march in; building
+  names carry level pips; the campfire (`FIRE_CELL`) holds idle workers and free builders; a gold "!" marks
+  the tavern, library and infirmary when they wait for you; the keep gets the green arrow when its upgrade
+  is worth doing. The world map draws skulls, the loot fill, padlocks, "?", scouting hourglasses, flags,
+  tiers and warbands that tell their story; the guide beacon brackets the target plot or place.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

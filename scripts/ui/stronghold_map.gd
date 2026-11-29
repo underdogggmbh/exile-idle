@@ -3,17 +3,25 @@ extends Control
 ## The stronghold seen from above: the keep and the core buildings in the middle, plots around them,
 ## and walls that grow with their level (palisade, stone walls with a watchtower, towers, great walls).
 ## Drawn on a 48 px grid and scaled to fit, like the world map. Click a building, a plot or the gate.
+##
+## The map shows state instead of words (docs/SHOW_DONT_TELL.md): level pips under each name, a gold "+" on
+## a plot when something you can afford fits, a padlock on locked plots, scaffolding and a filling ring while
+## something is built, workers as small figures by their building (gold busy, dim an open place), idle people
+## at the campfire, a gold "!" over a building that waits for you, a green arrow on the upgrade worth doing,
+## and raiders on the road outside the gate with the walls' verdict shield.
 
 signal selection_changed(target: String)
 
 const COLS := 15
-const ROWS := 11
+## Inside the walls are rows 0 to WALL_ROW; below the gate the road runs out, where raiders show up.
+const WALL_ROW := 10
+const ROWS := 13
 const CELL := Tiles.SIZE * 3
 const LABEL_SIZE := 15
 ## Selection targets: a building id, "armory", or "plot:N".
 const CORE_CELLS := {
 	"barracks": Vector2i(4, 2), "keep": Vector2i(7, 2), "tavern": Vector2i(10, 2),
-	"war_table": Vector2i(5, 4), "armory": Vector2i(9, 4), "walls": Vector2i(7, ROWS - 1),
+	"war_table": Vector2i(5, 4), "armory": Vector2i(9, 4), "walls": Vector2i(7, WALL_ROW),
 }
 ## Plot positions in the order they open with the keep (4, 6, 8, then 10 plots).
 const PLOT_CELLS := [
@@ -28,6 +36,10 @@ const PLUS := Vector2i(36, 20)
 const SHOVEL := Vector2i(42, 5)
 const WARNING := Vector2i(35, 21)
 const DECOR_TINT := Color(0.55, 0.55, 0.6, 0.6)
+## The town square between the war table and the armory: idle people and free builders wait at the fire.
+const FIRE_CELL := Vector2i(7, 4)
+## Which waiting things show as a "!" over which building (attention ids).
+const WAITING_AT := {"captives": "tavern", "gems": "library", "treat": "infirmary"}
 
 var selected := ""
 var _hovered := ""
@@ -45,10 +57,11 @@ func _ready() -> void:
 	Stronghold.changed.connect(queue_redraw)
 
 
-## Construction bars move slowly, so a redraw once a second is plenty.
+## Construction rings and marching raiders move slowly, so a redraw once a second is plenty.
 func _process(delta: float) -> void:
 	_since_redraw += delta
-	if _since_redraw >= 1.0 and is_visible_in_tree() and StrongholdRules.builders_busy(Stronghold.state) > 0:
+	if _since_redraw >= 1.0 and is_visible_in_tree() and (StrongholdRules.builders_busy(Stronghold.state) > 0
+			or not Stronghold.state.raid.incoming.is_empty()):
 		_since_redraw = 0.0
 		queue_redraw()
 
@@ -76,10 +89,19 @@ func _draw() -> void:
 	_scale = minf(size.x / full.x, size.y / full.y)
 	_offset = ((size - full * _scale) / 2.0).floor()
 	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
-	draw_rect(Rect2(Vector2(CELL, CELL) * 0.5, full - Vector2(CELL, CELL)), Color(Tiles.PANEL_LIGHT, 0.35))
+	draw_rect(Rect2(Vector2(CELL, CELL) * 0.5, Vector2(COLS, WALL_ROW + 1) * CELL - Vector2(CELL, CELL)), Color(Tiles.PANEL_LIGHT, 0.35))
+	_draw_road()
 	for deco in _decorations:
 		_tile(deco.cell, deco.tile, DECOR_TINT)
 	_draw_walls(maxi(1, StrongholdRules.level(state, "walls")))
+	_draw_fire()
+
+	var waiting := {}
+	for entry in Stronghold.attention():
+		if WAITING_AT.has(entry.id):
+			var kind: String = WAITING_AT[entry.id]
+			waiting[kind if CORE_CELLS.has(kind) else StrongholdRules.single(state, kind).get("id", "")] = entry.tip
+	var worth := StrongholdRules.worth_building(state)
 
 	for target in CORE_CELLS:
 		var cell: Vector2i = CORE_CELLS[target]
@@ -90,19 +112,19 @@ func _draw() -> void:
 			continue
 		if target == "walls":
 			var walls: Dictionary = state.buildings.walls
-			_label(cell - Vector2i(0, 1), "Walls", Tiles.TEXT, "Lv %d" % walls.level, Tiles.TEXT_DIM, -20.0)
+			_label(cell + Vector2i(0, 0), "Walls", Tiles.TEXT, int(walls.level), StrongholdRules.max_level("walls"), 4.0)
 			_draw_build(walls, cell)
-			if not state.raid.incoming.is_empty():
-				var verdict := RaidRules.verdict(float(state.raid.incoming.get("hold", 0.0)))
-				Glyph.draw_shield(self, Rect2(Vector2(cell) * CELL + Vector2(CELL * 1.05, CELL * 0.2), Vector2(CELL, CELL) * 0.6), verdict[2])
+			_draw_raid(cell)
 			continue
 		var b: Dictionary = state.buildings[target]
-		_tile(cell, StrongholdRules.icon(b.kind, int(b.level)))
-		var extra := StrongholdRules.stage(state) if b.kind == "keep" else "Lv %d" % b.level
-		_label(cell, StrongholdRules.building_name(b.kind), Tiles.TEXT, extra, Tiles.GOLD if b.kind == "keep" else Tiles.TEXT_DIM)
-		_draw_build(b, cell)
+		_draw_building(b, target, cell)
+		if target == "keep" and worth == "keep":
+			_tile(cell, Tiles.UPGRADE, Color.WHITE, Vector2(CELL * 0.72, -CELL * 0.1), 0.42)
+		if waiting.has(target):
+			_tile(cell, Tiles.WAITING, Tiles.GOLD, Vector2(CELL * 0.7, -CELL * 0.12), 0.42)
 
 	var open := StrongholdRules.plots(state)
+	var something_fits := worth == "plot"
 	for plot in PLOT_CELLS.size():
 		var cell: Vector2i = PLOT_CELLS[plot]
 		var target := "plot:%d" % plot
@@ -112,18 +134,115 @@ func _draw() -> void:
 		_highlight(target, cell)
 		if state.buildings.has(building_id):
 			var b: Dictionary = state.buildings[building_id]
-			var built := int(b.level) > 0
-			_tile(cell, StrongholdRules.icon(b.kind), Color.WHITE if built else Color(1, 1, 1, 0.45))
-			_label(cell, StrongholdRules.building_name(b.kind), Tiles.TEXT, "Lv %d" % b.level if built else "building", Tiles.TEXT_DIM)
+			_draw_building(b, building_id, cell)
 			_draw_workers(building_id, cell)
-			_draw_build(b, cell)
+			if waiting.has(building_id):
+				_tile(cell, Tiles.WAITING, Tiles.GOLD, Vector2(CELL * 0.7, -CELL * 0.12), 0.42)
 		elif plot < open:
+			# An empty plot: bright gold "+" when something you can afford fits, dim otherwise.
 			_tile(cell, DIRT, Color(1, 1, 1, 0.8))
-			_tile(cell, PLUS, Color(Tiles.GOLD, 0.9), Vector2(CELL * 0.25, CELL * 0.25), 0.5)
-			_label(cell, "Empty plot", Tiles.GOLD)
+			_tile(cell, PLUS, Color(Tiles.GOLD, 1.0 if something_fits else 0.4), Vector2(CELL * 0.25, CELL * 0.25), 0.5)
 		else:
 			_tile(cell, DIRT, Color(1, 1, 1, 0.22))
-			_label(cell, "Locked", Tiles.TEXT_DIM)
+			_tile(cell, Tiles.LOCKED, Color(1, 1, 1, 0.55), Vector2(CELL * 0.3, CELL * 0.3), 0.4)
+
+
+## A building: its icon, its name with level pips, and while it is built, scaffolding and a ring.
+func _draw_building(b: Dictionary, _target: String, cell: Vector2i) -> void:
+	var building_new := int(b.level) == 0
+	_tile(cell, StrongholdRules.icon(b.kind, maxi(1, int(b.level))), Color(1, 1, 1, 0.35) if building_new else Color.WHITE)
+	if building_new:
+		_tile(cell, Tiles.SCAFFOLD, Color(1, 1, 1, 0.85))
+	_label(cell, StrongholdRules.building_name(b.kind), Tiles.TEXT, int(b.level), StrongholdRules.max_level(b.kind))
+	_draw_build(b, cell)
+
+
+## The road out of the gate, where raiders come from.
+func _draw_road() -> void:
+	for y in range(WALL_ROW + 1, ROWS):
+		_tile(Vector2i(7, y), Tiles.ROAD, Color(1, 1, 1, 0.5))
+
+
+## Idle workers and free builders wait at the campfire in the middle of the stronghold.
+func _draw_fire() -> void:
+	var state: Dictionary = Stronghold.state
+	var idle := StrongholdRules.workers_free(state)
+	var free_builders := StrongholdRules.builders(state) - StrongholdRules.builders_busy(state)
+	if idle <= 0 and free_builders <= 0:
+		return
+	_tile(FIRE_CELL, Tiles.CAMPFIRE_ICON, Color(1, 1, 1, 0.9), Vector2(CELL * 0.25, CELL * 0.3), 0.5)
+	var spots := [Vector2(-0.12, 0.3), Vector2(0.62, 0.3), Vector2(0.25, -0.05)]
+	for i in mini(idle, 3):
+		_tile(FIRE_CELL, Tiles.WORKER, Color(Tiles.TEXT, 0.75), Vector2(spots[i].x, spots[i].y) * CELL, 0.42)
+	if idle > 3:
+		_small_text(Vector2(FIRE_CELL) * CELL + Vector2(CELL * 0.85, CELL * 0.05), "+%d" % (idle - 3), Tiles.TEXT_DIM)
+	if free_builders > 0:
+		_tile(FIRE_CELL, Tiles.BUILDER, Tiles.GOLD, Vector2(CELL * 0.62, CELL * 0.62), 0.38)
+
+
+## Raiders on the road outside the gate, closer as their time runs out, the walls' verdict shield by the gate,
+## and the defenders on the wall: gold for those at home, open rings for those away.
+func _draw_raid(gate: Vector2i) -> void:
+	var state: Dictionary = Stronghold.state
+	var incoming: Dictionary = state.raid.incoming
+	if incoming.is_empty():
+		return
+	var verdict := RaidRules.verdict(float(incoming.get("hold", 0.0)))
+	Glyph.draw_shield(self, Rect2(Vector2(gate) * CELL + Vector2(CELL * 1.05, CELL * 0.2), Vector2(CELL, CELL) * 0.6), verdict[2])
+	# Defenders on the wall, either side of the gate.
+	var home := Stronghold.defenders()
+	var away: int = state.fighters.size() - home.size()
+	var posts: Array = []
+	for f in home:
+		posts.append(Tiles.ROLE_ICONS.get(Stronghold.stats_of(f.id).role, Tiles.SWORD))
+	for i in away:
+		posts.append(Vector2i(-1, -1))
+	var sides := [-2, 2, -3, 3, -4, 4, -5, 5]
+	for i in mini(posts.size(), sides.size()):
+		var at := Vector2(gate.x + sides[i], gate.y) * CELL + Vector2(CELL * 0.25, -CELL * 0.1)
+		if posts[i] == Vector2i(-1, -1):
+			draw_arc(at + Vector2(CELL * 0.25, CELL * 0.3), CELL * 0.16, 0.0, TAU, 16, Tiles.TEXT_DIM, 2.0)
+		else:
+			draw_texture_rect_region(Tiles.SHEET, Rect2(at, Vector2(CELL, CELL) * 0.5), Tiles.region(posts[i]), Tiles.GOLD)
+	# The raiders march up the road: from the bottom edge to just below the gate.
+	var span := maxf(float(incoming.arrive) - float(incoming.seen), 1.0)
+	var t := clampf((state.clock - float(incoming.seen)) / span, 0.0, 1.0)
+	var lead := Vector2(gate.x, ROWS - 0.6) * CELL + Vector2(0, -t * CELL * 1.4)
+	var report := WorldRules.scout_report(incoming.place)
+	var known := RaidRules.has_watchtower(state)
+	var icons: Array = []
+	for enemy_name in report.counts:
+		for e in WorldRules.ENEMIES.values():
+			if e.name == enemy_name:
+				for n in int(report.counts[enemy_name]):
+					icons.append(e.icon)
+	var row_offsets := [Vector2(0, 0), Vector2(-0.55, 0.15), Vector2(0.55, 0.15), Vector2(-1.1, 0.3), Vector2(1.1, 0.3),
+		Vector2(-0.3, 0.55), Vector2(0.3, 0.55), Vector2(-0.85, 0.7), Vector2(0.85, 0.7)]
+	for i in mini(icons.size(), row_offsets.size()):
+		var offset: Vector2 = row_offsets[i]
+		var pos := lead + offset * CELL * 0.8
+		draw_circle(pos + Vector2(CELL * 0.25, CELL * 0.48), CELL * 0.18, Color(0.55, 0.12, 0.1, 0.55))
+		var rect := Rect2(pos, Vector2(CELL, CELL) * 0.5)
+		if known:
+			draw_texture_rect_region(Tiles.SHEET, rect, Tiles.region(icons[i]), Tiles.BAD)
+		else:
+			draw_texture_rect_region(Tiles.SHEET, rect, Tiles.region(Tiles.PERSON), Color(0.6, 0.55, 0.58))
+	if not known:
+		_tile(Vector2i(gate.x, 0), Tiles.UNKNOWN, Tiles.TEXT, lead + Vector2(CELL * 0.6, -CELL * 0.25) - Vector2(gate.x, 0) * CELL, 0.4)
+	# Time left, with the leader.
+	_small_text(lead + Vector2(-CELL * 1.35, CELL * 0.1), UiKit.duration(float(incoming.arrive) - state.clock), Tiles.WARN, Tiles.TIME)
+
+
+## A few characters of text on the map with a dark plate, at least 14 px on screen.
+func _small_text(at: Vector2, text: String, color: Color, icon: Vector2i = Vector2i(-1, -1)) -> void:
+	var font := get_theme_default_font()
+	var fs := maxi(LABEL_SIZE, ceili(14.5 / maxf(_scale, 0.01)))
+	var w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var icon_w := fs + 2.0 if icon.x >= 0 else 0.0
+	draw_rect(Rect2(at + Vector2(-4, -fs + 1), Vector2(w + icon_w + 8, fs + 4)), Color(Tiles.PANEL, 0.88))
+	if icon.x >= 0:
+		draw_texture_rect_region(Tiles.SHEET, Rect2(at + Vector2(0, -fs + 2), Vector2(fs, fs)), Tiles.region(icon), color)
+	draw_string(font, at + Vector2(icon_w, 0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, color)
 
 
 ## A palisade with a gate, then stone walls with a watchtower, towers on every corner, and great walls.
@@ -131,9 +250,9 @@ func _draw_walls(walls_level: int) -> void:
 	# Quiet, so the buildings stand out. Stone a little stronger than the fence.
 	var stone := walls_level >= 2
 	var tint := Color(1, 1, 1, 0.6 if stone else 0.42)
-	var gate := Vector2i(7, ROWS - 1)
+	var gate := Vector2i(7, WALL_ROW)
 	for x in COLS:
-		for y in [0, ROWS - 1]:
+		for y in [0, WALL_ROW]:
 			var cell := Vector2i(x, y)
 			if cell == gate:
 				_tile(cell, GATE, Color(1, 1, 1, 0.85))
@@ -141,14 +260,14 @@ func _draw_walls(walls_level: int) -> void:
 				_tile(cell, _stone_tile(cell), tint)
 			else:
 				_tile(cell, FENCE, tint)
-	for y in range(1, ROWS - 1):
+	for y in range(1, WALL_ROW):
 		for x in [0, COLS - 1]:
 			_tile(Vector2i(x, y), _stone_tile(Vector2i(x, y)) if stone else FENCE, tint)
 	var towers: Array = []
 	if walls_level >= 2:
 		towers.append(Vector2i(0, 0))
 	if walls_level >= 3:
-		towers.append_array([Vector2i(COLS - 1, 0), Vector2i(0, ROWS - 1), Vector2i(COLS - 1, ROWS - 1)])
+		towers.append_array([Vector2i(COLS - 1, 0), Vector2i(0, WALL_ROW), Vector2i(COLS - 1, WALL_ROW)])
 	if walls_level >= 4:
 		towers.append_array([Vector2i(7, 0), Vector2i(0, 5), Vector2i(COLS - 1, 5)])
 	for tower in towers:
@@ -159,7 +278,7 @@ func _stone_tile(cell: Vector2i) -> Vector2i:
 	var left := cell.x == 0
 	var right := cell.x == COLS - 1
 	var top := cell.y == 0
-	var bottom := cell.y == ROWS - 1
+	var bottom := cell.y == WALL_ROW
 	if top:
 		return Tiles.WALL_TOP_LEFT if left else (Tiles.WALL_TOP_RIGHT if right else Tiles.WALL_TOP)
 	if bottom:
@@ -167,33 +286,35 @@ func _stone_tile(cell: Vector2i) -> Vector2i:
 	return Tiles.WALL_LEFT if left else Tiles.WALL_RIGHT
 
 
-## A progress bar and a shovel while something is being built.
+## While something is built: a gold ring that fills clockwise and the builder with a shovel at the site.
 func _draw_build(b: Dictionary, cell: Vector2i) -> void:
 	if b.build.is_empty():
 		return
 	var span: float = maxf(float(b.build.end) - float(b.build.start), 1.0)
 	var t := clampf((Stronghold.state.clock - float(b.build.start)) / span, 0.0, 1.0)
-	var rect := Rect2(Vector2(cell) * CELL, Vector2(CELL, CELL))
-	var bar := Rect2(rect.position + Vector2(4, CELL - 5), Vector2(CELL - 8, 5))
-	draw_rect(bar, Color(Tiles.PANEL, 0.95))
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * t, bar.size.y)), Tiles.GOLD)
-	_tile(cell, SHOVEL, Tiles.GOLD, Vector2(CELL * 0.6, -CELL * 0.15), 0.45)
+	var center := Vector2(cell) * CELL + Vector2(CELL * 0.92, CELL * 0.12)
+	draw_circle(center, CELL * 0.2, Color(Tiles.PANEL, 0.9))
+	Glyph.draw_ring(self, center, CELL * 0.15, t, Tiles.GOLD, 3.0)
+	_tile(cell, Tiles.WORKER, Tiles.GOLD, Vector2(-CELL * 0.28, CELL * 0.45), 0.42)
+	_tile(cell, SHOVEL, Tiles.GOLD, Vector2(-CELL * 0.1, CELL * 0.5), 0.32)
 
 
-## Small dots under a production building: filled for workers, hollow for free slots.
+## Workers as small figures above a production building: gold for each worker, dim for an open place.
+## A working building also shows the resource it makes.
 func _draw_workers(building_id: String, cell: Vector2i) -> void:
+	var b: Dictionary = Stronghold.state.buildings[building_id]
 	var room := StrongholdRules.slots(Stronghold.state, building_id)
 	if room <= 0:
 		return
-	var busy := int(Stronghold.state.buildings[building_id].workers)
-	var gap := 9.0
-	var start := Vector2(cell) * CELL + Vector2(CELL / 2.0 - (room - 1) * gap / 2.0, -5)
+	var busy := int(b.workers)
+	var w := CELL * 0.3
+	var start := Vector2(cell) * CELL + Vector2(CELL / 2.0 - room * w / 2.0, -w * 0.95)
 	for i in room:
-		var pos := start + Vector2(i * gap, 0)
-		if i < busy:
-			draw_circle(pos, 3.5, Tiles.GOLD)
-		else:
-			draw_arc(pos, 3.0, 0.0, TAU, 12, Tiles.TEXT_DIM, 1.2)
+		var rect := Rect2(start + Vector2(i * w, 0), Vector2(w, w))
+		draw_texture_rect_region(Tiles.SHEET, rect, Tiles.region(Tiles.WORKER), Tiles.GOLD if i < busy else Color(Tiles.TEXT_DIM, 0.45))
+	var makes: String = StrongholdRules.BUILDINGS[b.kind].get("makes", "")
+	if busy > 0 and makes != "":
+		_tile(cell, Tiles.RESOURCE_ICONS.get(makes, Tiles.UNKNOWN), Color.WHITE, Vector2(CELL * 0.72, CELL * 0.62), 0.36)
 
 
 func _highlight(target: String, cell: Vector2i) -> void:
@@ -205,21 +326,23 @@ func _highlight(target: String, cell: Vector2i) -> void:
 		draw_rect(rect, Color(Tiles.TEXT, 0.08))
 
 
-func _label(cell: Vector2i, text: String, color: Color, extra: String = "", extra_color: Color = Color.WHITE, y_shift: float = 0.0) -> void:
+## A building's name with its level as pips (gold reached, hollow still to come) on a dark plate.
+func _label(cell: Vector2i, text: String, color: Color, level: int = 0, max_level: int = 0, y_shift: float = 0.0) -> void:
 	var font := get_theme_default_font()
 	# At least 14 px on screen, however small the map is drawn.
 	var label_size := maxi(LABEL_SIZE, ceili(14.5 / maxf(_scale, 0.01)))
-	var gap := "  " if extra != "" else ""
-	var main_width := font.get_string_size(text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
-	var extra_width := font.get_string_size(extra, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
-	var total := main_width + extra_width
+	var pip := maxf(5.0, label_size * 0.38)
+	var main_width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
+	var pips_width := Glyph.pips_width(max_level, pip) + 6.0 if max_level > 1 else 0.0
+	var total := main_width + pips_width
 	# Kept inside the map, so labels of plots by the wall are not cut off.
 	var left := clampf(cell.x * CELL + CELL / 2.0 - total / 2.0, 6.0, COLS * CELL - total - 6.0)
 	var base_y := (cell.y + 1) * CELL + 16.0 + y_shift
 	draw_rect(Rect2(left - 5, base_y - label_size + 1, total + 10, label_size + 4), Color(Tiles.PANEL, 0.88))
-	draw_string(font, Vector2(left, base_y), text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, color)
-	if extra != "":
-		draw_string(font, Vector2(left + main_width, base_y), extra, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, extra_color)
+	draw_string(font, Vector2(left, base_y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, color)
+	if max_level > 1:
+		Glyph.draw_pips(self, Rect2(Vector2(left + main_width + 6.0, base_y - label_size + 2), Vector2(pips_width, label_size)),
+			level, max_level, Tiles.GOLD, -1, pip)
 
 
 func _tile(cell: Vector2i, tile: Vector2i, tint: Color = Color.WHITE, offset: Vector2 = Vector2.ZERO, scale_factor: float = 1.0) -> void:
@@ -264,10 +387,20 @@ func _tooltip(target: String) -> String:
 	if target.begins_with("plot:"):
 		var plot := int(target.trim_prefix("plot:"))
 		if plot >= StrongholdRules.plots(state):
-			return "Locked plot. A bigger keep opens it."
+			var need := 2
+			while need <= StrongholdRules.max_level("keep") and StrongholdRules.info("keep", need).plots <= plot:
+				need += 1
+			return "Locked plot. It opens when the keep reaches %s." % StrongholdRules.STAGES[mini(need, 4) - 1]
+		if StrongholdRules.worth_building(state) == "plot":
+			return "Empty plot. You can afford to build here now: click to pick a building."
 		return "Empty plot. Click to see what you can build here."
 	var b: Dictionary = state.buildings[target]
-	var text := "%s, level %d\n%s" % [StrongholdRules.building_name(b.kind), b.level, StrongholdRules.effect_text(b.kind, int(b.level))]
+	var text := "%s, level %d of %d\n%s" % [StrongholdRules.building_name(b.kind), b.level, StrongholdRules.max_level(b.kind),
+		StrongholdRules.effect_text(b.kind, maxi(1, int(b.level)))]
+	if b.kind == "keep":
+		text = "Keep: %s\n%s" % [StrongholdRules.stage(state), text]
+	if b.kind in StrongholdRules.BUILDINGS and StrongholdRules.BUILDINGS[b.kind].has("makes") and int(b.level) > 0:
+		text += "\nWorkers: %d of %d." % [int(b.workers), StrongholdRules.slots(state, target)]
 	if not b.build.is_empty():
 		text += "\nBuilding level %d, done in %s." % [b.build.to, UiKit.duration(float(b.build.end) - state.clock)]
 	if target == "walls" and not state.raid.incoming.is_empty():
@@ -281,11 +414,11 @@ func _build_decorations() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 23
 	var blocked := {}
-	for cell in CORE_CELLS.values() + PLOT_CELLS:
+	for cell in CORE_CELLS.values() + PLOT_CELLS + [FIRE_CELL]:
 		for dx in range(-1, 2):
 			blocked[cell + Vector2i(dx, 1)] = true
 		blocked[cell] = true
-	for y in range(1, ROWS - 1):
+	for y in range(1, WALL_ROW):
 		for x in range(1, COLS - 1):
 			var cell := Vector2i(x, y)
 			if not blocked.has(cell) and rng.randf() < 0.14:

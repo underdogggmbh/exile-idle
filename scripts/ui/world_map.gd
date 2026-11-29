@@ -3,6 +3,12 @@ extends Control
 ## The war table map of one region: every place you can raid, roads from where you enter,
 ## how hard each place looks for your company, and your warbands walking out and back.
 ## Drawn on a 48 px grid and scaled to fit the space it gets.
+##
+## Pictures instead of words (docs/SHOW_DONT_TELL.md): 0 to 3 skulls over a place for how dangerous it looks
+## (none = easy), the place's icon fills with color from the bottom as its loot grows back (the plundered
+## part is ash grey), a padlock on locked places, "?" on places not scouted and an hourglass while scouts are
+## out, your flag on places you took, and the tier in the corner. Warbands are one figure per fighter on the
+## road, the walked part solid; after the fight winners carry a sack home, beaten ones walk back red.
 
 signal location_clicked(id: String)
 
@@ -15,7 +21,7 @@ const DECOR_TINT := Color(0.55, 0.55, 0.6, 0.7)
 ## Each region looks different: green fields, burnt land, cold mountains.
 const REGION_LOOK := {
 	"borderlands": {"tint": Color(0.55, 0.55, 0.6, 0.7), "trees": [], "forest": "wolfwood"},
-	"marches": {"tint": Color(0.85, 0.5, 0.35, 0.6), "trees": [Vector2i(6, 2), Vector2i(5, 2), Vector2i(6, 1)], "forest": "smokewood"},
+	"marches": {"tint": Color(0.85, 0.5, 0.35, 0.6), "trees": [Vector2i(6, 2), Vector2i(5, 2)], "forest": "smokewood"},
 	"peaks": {"tint": Color(0.7, 0.8, 0.95, 0.65), "trees": [Vector2i(1, 1), Vector2i(5, 2), Vector2i(0, 1)], "forest": "ice_caves"},
 }
 const HOME_WORDS := {"borderlands": "Home", "marches": "Road from Redcliff", "peaks": "Road from Blackfort"}
@@ -79,8 +85,11 @@ func _draw() -> void:
 	for location_id in places:
 		_dashed(home, _center(WorldRules.LOCATIONS[location_id].cell), ROAD_COLOR)
 
-	_tile(home_cell, Tiles.KEEP if region == "borderlands" else Vector2i(17, 7))
+	_tile(home_cell, Tiles.KEEP if region == "borderlands" else Tiles.SIGNPOST)
 	_label(home_cell, HOME_WORDS[region], Tiles.GOLD)
+	# A sack at home while a report waits to be read.
+	if region == "borderlands" and Stronghold.state.reports.any(func(r: Dictionary) -> bool: return not r.read):
+		_tile(home_cell, Tiles.LOOT, Color.WHITE, Vector2(CELL * 0.7, -CELL * 0.1), 0.42)
 
 	var world: Dictionary = Stronghold.state.world
 	for location_id in places:
@@ -94,38 +103,104 @@ func _draw() -> void:
 		elif location_id == _hovered:
 			draw_rect(rect.grow(6), Color(Tiles.TEXT, 0.08))
 		var open := Stronghold.location_open(location_id)
-		var tint := Color.WHITE if open else Color(1, 1, 1, 0.35)
-		_tile(cell, WorldRules.KIND_ICONS[loc.kind], tint)
+		var icon: Vector2i = WorldRules.KIND_ICONS[loc.kind]
+		if not open:
+			_tile(cell, icon, Color(1, 1, 1, 0.3))
+			_tile(cell, Tiles.LOCKED, Color.WHITE, Vector2(CELL * 0.3, CELL * 0.3), 0.42)
+			_label(cell, loc.name, Tiles.TEXT_DIM)
+			continue
+		_draw_loot_fill(cell, icon, float(place.plunder))
+		var corner := Vector2(CELL * 0.72, CELL * 0.62)
 		if place.beaten > 0:
-			_tile(cell + Vector2i(0, -1), Tiles.BANNER, Color(1, 1, 1, 0.9), Vector2(CELL * 0.35, CELL * 0.45), 0.5)
-		# Loot left: a thin bar under the icon.
-		var bar := Rect2(rect.position + Vector2(6, CELL - 4), Vector2(CELL - 12, 4))
-		draw_rect(bar, Color(Tiles.PANEL, 0.9))
-		draw_rect(Rect2(bar.position, Vector2(bar.size.x * place.plunder, bar.size.y)), Tiles.GOLD.darkened(0.2))
-		if open:
-			var diff := Stronghold.difficulty(location_id)
-			_label(cell, loc.name, Tiles.TEXT, diff.word, UiKit.tone_color(diff.tone))
-		else:
-			_label(cell, loc.name, Tiles.TEXT_DIM, "Locked", Tiles.TEXT_DIM)
+			_tile(cell, Tiles.WON, Color.WHITE, Vector2(-CELL * 0.18, -CELL * 0.2), 0.5)
+		if float(place.scouting_until) > 0.0:
+			_tile(cell, Tiles.TIME, Tiles.GOLD, corner, 0.38)
+		elif not place.scouted:
+			_tile(cell, Tiles.UNKNOWN, Tiles.TEXT_DIM, corner, 0.38)
+		_tier(cell, int(loc.tier))
+		_skulls(cell, Stronghold.difficulty(location_id).word)
+		_label(cell, loc.name, Tiles.TEXT)
 
 	for run in Stronghold.state.runs.values():
 		if WorldRules.LOCATIONS.has(run.location) and WorldRules.region_of(run.location) == region:
 			_draw_warband(run, home)
 
 
-## A small group marker moving along the road: out to the place, then back home.
+## A warband on the road: one small figure per fighter (up to three, then "+n"), facing where they walk.
+## The road already walked is solid gold. At the place the fight is marked; on the way home winners
+## carry a sack, beaten ones walk back red with a broken heart.
 func _draw_warband(run: Dictionary, home: Vector2) -> void:
 	var target := _center(WorldRules.LOCATIONS[run.location].cell)
 	var span: float = maxf(float(run.end) - float(run.start), 1.0)
 	var t := clampf((Stronghold.state.clock - float(run.start)) / span, 0.0, 1.0)
-	var along := t * 2.0 if t < 0.5 else (1.0 - t) * 2.0
+	var going := t < 0.5
+	var along := t * 2.0 if going else (1.0 - t) * 2.0
 	var pos := home.lerp(target, along)
-	draw_circle(pos + Vector2(0, 14), 10.0, Color(0, 0, 0, 0.35))
-	draw_texture_rect_region(Tiles.SHEET, Rect2(pos - Vector2(16, 20), Vector2(32, 32)), Tiles.region(Tiles.PERSON), Tiles.GOLD)
+	draw_line(home, pos, Color(Tiles.GOLD, 0.75), 3.0)
+	var outcome: String = run.get("result", {}).get("outcome", "victory")
+	var beaten := not going and outcome != "victory"
+	if t > 0.42 and t < 0.58:
+		_tile(WorldRules.LOCATIONS[run.location].cell, Tiles.FIGHT, Color.WHITE, Vector2(CELL * 0.62, -CELL * 0.18), 0.45)
+	var tint := Tiles.BAD if beaten else Tiles.GOLD
+	var count: int = run.members.size()
+	var shown := mini(count, 3)
+	var w := 22.0
+	var dir := (target - home).normalized() * (1.0 if going else -1.0)
+	for i in shown:
+		var at := pos + Vector2((i - (shown - 1) / 2.0) * w * 0.8, 0) - dir * i * 4.0
+		draw_circle(at + Vector2(0, 10), 7.0, Color(0, 0, 0, 0.3))
+		var rect := Rect2(at - Vector2(w / 2.0, w * 0.7), Vector2(w, w))
+		if dir.x < 0.0:
+			rect = Rect2(rect.position + Vector2(w, 0), Vector2(-w, w))
+		draw_texture_rect_region(Tiles.SHEET, rect, Tiles.region(Tiles.PERSON), tint)
+	var badge := pos + Vector2(shown * w * 0.45 + 4.0, -w * 0.6)
+	if not going and outcome == "victory":
+		draw_texture_rect_region(Tiles.SHEET, Rect2(badge, Vector2(18, 18)), Tiles.region(Tiles.LOOT), Color.WHITE)
+	elif beaten:
+		draw_texture_rect_region(Tiles.SHEET, Rect2(badge, Vector2(18, 18)), Tiles.region(Tiles.WOUNDED), Color.WHITE)
+	if count > shown:
+		var font := get_theme_default_font()
+		var more := "+%d" % (count - shown)
+		var at := pos + Vector2(-shown * w * 0.45 - 22.0, -w * 0.3)
+		draw_string_outline(font, at, more, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Tiles.PANEL)
+		draw_string(font, at, more, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Tiles.GOLD)
+
+
+## A place's icon filling with color from the bottom as its loot grows back; the plundered part is ash grey.
+func _draw_loot_fill(cell: Vector2i, icon: Vector2i, plunder: float) -> void:
+	var dest := Rect2(Vector2(cell) * CELL, Vector2(CELL, CELL))
+	var src := Tiles.region(icon)
+	draw_texture_rect_region(Tiles.SHEET, dest, src, Color(0.45, 0.42, 0.44, 0.9))
+	var fill := clampf(plunder, 0.0, 1.0)
+	if fill <= 0.0:
+		return
+	var src_part := Rect2(src.position + Vector2(0, src.size.y * (1.0 - fill)), Vector2(src.size.x, src.size.y * fill))
+	var dest_part := Rect2(dest.position + Vector2(0, dest.size.y * (1.0 - fill)), Vector2(dest.size.x, dest.size.y * fill))
+	draw_texture_rect_region(Tiles.SHEET, dest_part, src_part, Color.WHITE)
+
+
+## 0 to 3 skulls over a place, toned: how dangerous it looks for your strongest warband. Easy shows none.
+func _skulls(cell: Vector2i, word: String) -> void:
+	var n := int(UiKit.DANGER_SKULLS.get(word, 0))
+	if n == 0:
+		return
+	var tones := {"Fair": Tiles.TEXT, "Risky": Tiles.WARN, "Deadly": Tiles.BAD}
+	var s := CELL * 0.34
+	var total := n * s
+	var left := Vector2(cell) * CELL + Vector2(CELL / 2.0 - total / 2.0, -s - 4.0)
+	draw_rect(Rect2(left - Vector2(3, 2), Vector2(total + 6, s + 4)), Color(Tiles.PANEL, 0.85))
+	for i in n:
+		draw_texture_rect_region(Tiles.SHEET, Rect2(left + Vector2(i * s, 0), Vector2(s, s)), Tiles.region(Tiles.DANGER),
+			tones.get(word, Tiles.TEXT))
+
+
+## The place's tier as a small number in the corner.
+func _tier(cell: Vector2i, tier: int) -> void:
 	var font := get_theme_default_font()
-	var count := "%d" % run.members.size()
-	draw_string_outline(font, pos + Vector2(10, -10), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Tiles.PANEL)
-	draw_string(font, pos + Vector2(10, -10), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Tiles.GOLD)
+	var fs := maxi(14, ceili(14.5 / maxf(_scale, 0.01)))
+	var at := Vector2(cell) * CELL + Vector2(-4, CELL * 0.98)
+	draw_string_outline(font, at, str(tier), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Tiles.PANEL)
+	draw_string(font, at, str(tier), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Tiles.TEXT_DIM)
 
 
 ## A place name with an optional second word in its own color (how hard it looks).
@@ -191,7 +266,14 @@ func _tooltip(location_id: String) -> String:
 	if not Stronghold.location_open(location_id):
 		return "%s, tier %d\nLocked. %s" % [loc.name, loc.tier, Stronghold.locked_reason(location_id)]
 	var diff := Stronghold.difficulty(location_id)
-	return "%s, tier %d: looks %s\n%s\n\n%s" % [loc.name, loc.tier, diff.word.to_lower(), loc.text, UiKit.TIPS.difficulty]
+	var place: Dictionary = Stronghold.state.world[location_id]
+	var lines := "%s, tier %d: looks %s\n%s" % [loc.name, loc.tier, diff.word.to_lower(), loc.text]
+	lines += "\nLoot left: %d%%." % roundi(float(place.plunder) * 100.0)
+	if int(place.beaten) > 0:
+		lines += " Taken %s." % UiKit.plural(int(place.beaten), "time")
+	if not place.scouted:
+		lines += "\nNot scouted yet."
+	return lines + "\n\n" + UiKit.TIPS.difficulty
 
 
 ## Shows another region's map.
