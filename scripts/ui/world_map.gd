@@ -25,7 +25,7 @@ var selected := ""
 var region := "borderlands"
 var _hovered := ""
 var _decorations: Array = []
-var _time := 0.0
+var _since_redraw := 0.0
 var _scale := 1.0
 var _offset := Vector2.ZERO
 
@@ -38,10 +38,11 @@ func _ready() -> void:
 	Stronghold.changed.connect(queue_redraw)
 
 
+## Warbands walk slowly: twice a second is smooth enough and leaves PoE2 its frames.
+## Everything else redraws when it changes.
 func _process(delta: float) -> void:
-	_time += delta
-	# Only warbands moving on this map need a redraw every frame; everything else redraws when it changes.
-	if is_visible_in_tree() and Stronghold.state.runs.values().any(func(run: Dictionary) -> bool:
+	_since_redraw += delta
+	if _since_redraw >= 0.5 and is_visible_in_tree() and Stronghold.state.runs.values().any(func(run: Dictionary) -> bool:
 			return WorldRules.LOCATIONS.has(run.location) and WorldRules.region_of(run.location) == region):
 		queue_redraw()
 
@@ -63,6 +64,7 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
+	_since_redraw = 0.0
 	draw_rect(Rect2(Vector2.ZERO, size), Tiles.BACKGROUND)
 	var full := Vector2(COLS, ROWS) * CELL
 	_scale = minf(size.x / full.x, size.y / full.y)
@@ -118,9 +120,8 @@ func _draw_warband(run: Dictionary, home: Vector2) -> void:
 	var t := clampf((Stronghold.state.clock - float(run.start)) / span, 0.0, 1.0)
 	var along := t * 2.0 if t < 0.5 else (1.0 - t) * 2.0
 	var pos := home.lerp(target, along)
-	var bob := Vector2(0, sin(_time * 6.0) * 2.0)
 	draw_circle(pos + Vector2(0, 14), 10.0, Color(0, 0, 0, 0.35))
-	draw_texture_rect_region(Tiles.SHEET, Rect2(pos - Vector2(16, 20) + bob, Vector2(32, 32)), Tiles.region(Tiles.PERSON), Tiles.GOLD)
+	draw_texture_rect_region(Tiles.SHEET, Rect2(pos - Vector2(16, 20), Vector2(32, 32)), Tiles.region(Tiles.PERSON), Tiles.GOLD)
 	var font := get_theme_default_font()
 	var count := "%d" % run.members.size()
 	draw_string_outline(font, pos + Vector2(10, -10), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 4, Tiles.PANEL)

@@ -21,6 +21,8 @@ var _reports_tab: Button
 var _expeditions_tab: Button
 var _region_buttons := {}
 var _body: VBoxContainer
+## Under the scroll, always visible: the odds, the trip and Send.
+var _footer: VBoxContainer
 var _scout_label: Label
 
 
@@ -87,6 +89,9 @@ func _ready() -> void:
 	_body.size_flags_horizontal = SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 8)
 	margin.add_child(_body)
+	_footer = VBoxContainer.new()
+	_footer.add_theme_constant_override("separation", 6)
+	column.add_child(_footer)
 
 	var ticker := Timer.new()
 	ticker.wait_time = 1.0
@@ -139,6 +144,7 @@ func refresh() -> void:
 		b.text = WorldRules.REGIONS[region].name if open else "%s (locked)" % WorldRules.REGIONS[region].name
 		b.tooltip_text = WorldRules.REGIONS[region].text + ("" if open else "\n" + Stronghold.region_locked_reason(region))
 	UiKit.clear(_body)
+	UiKit.clear(_footer)
 	_scout_label = null
 	if _view == "reports":
 		_build_reports()
@@ -288,14 +294,17 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 
 	var info := HBoxContainer.new()
 	info.add_theme_constant_override("separation", 14)
-	_body.add_child(info)
+	_footer.add_child(info)
+	var chance := 0.0
 	if scouted:
-		var chance := Combat.win_chance(band, WorldRules.enemy_group(location))
+		chance = Combat.win_chance(band, WorldRules.enemy_group(location))
 		var color := Tiles.GOOD if chance >= 0.75 else (Tiles.WARN if chance >= 0.4 else Tiles.BAD)
 		info.add_child(UiKit.label("Win chance %d%%" % roundi(chance * 100.0), UiKit.LARGE, color))
 	else:
-		var diff := Stronghold.difficulty(location)
-		info.add_child(UiKit.tip(UiKit.label("Looks %s" % diff.word.to_lower(), UiKit.LARGE, UiKit.tone_color(diff.tone)), UiKit.TIPS.difficulty))
+		var diff := Stronghold.difficulty(location, members)
+		chance = diff.chance
+		info.add_child(UiKit.tip(UiKit.label("Looks %s" % diff.word.to_lower(), UiKit.LARGE, UiKit.tone_color(diff.tone)),
+			"A guess for this warband. " + UiKit.TIPS.difficulty))
 	var trip := UiKit.label("Back in %s, packs %d provisions" % [UiKit.duration(minutes * 60.0), food], UiKit.BODY,
 		Tiles.TEXT if enough_food else Tiles.BAD)
 	trip.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -312,9 +321,9 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 				var late := UiKit.label("Raiders reach the walls in %s and this warband is back later. Without them the walls hold in only %d%% of fights." % [
 					UiKit.duration(left), roundi(without * 100.0)], UiKit.SMALL, Tiles.WARN)
 				late.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-				_body.add_child(late)
+				_footer.add_child(late)
 	var full: bool = Stronghold.state.runs.size() >= StrongholdRules.warbands(Stronghold.state)
-	var send := UiKit.primary(send_text % UiKit.plural(members.size(), "fighter"), func() -> void:
+	var send := UiKit.risk_button(send_text % UiKit.plural(members.size(), "fighter"), chance, func() -> void:
 		if send_call.call(_members()):
 			_chosen.clear()
 			_manual = false
@@ -327,8 +336,8 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 		send.tooltip_text = "The war table runs %d warbands at once. Wait for one to come back, or upgrade it." % StrongholdRules.warbands(Stronghold.state)
 		var why := UiKit.label(send.tooltip_text, UiKit.SMALL, Tiles.WARN)
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_body.add_child(why)
-	_body.add_child(send)
+		_footer.add_child(why)
+	_footer.add_child(send)
 
 
 func _warband_row(f: Dictionary) -> Control:
@@ -451,8 +460,8 @@ func _build_expeditions() -> void:
 	var details := PackedStringArray()
 	for line in trip.lines:
 		details.append("%s\n  %s" % [line.text, line.effect])
-		if not str(line.effect).begins_with("no effect") and not line.effect in effects:
-			effects.append(line.effect)
+	for entry in WorldRules.expedition_effects(trip):
+		effects.append(entry.text)
 	var summary := UiKit.label("The waystone: " + (", ".join(effects) if not effects.is_empty() else "no mods that change the trip") + ".",
 		UiKit.BODY, Tiles.TEXT)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -551,7 +560,11 @@ func _report_card(report: Dictionary, open: bool, index: int) -> Control:
 		return card
 	var again: Array = report.members.filter(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
 	if again.size() == report.members.size() and Stronghold.location_open(report.location):
-		column.add_child(UiKit.primary("Send them again", func() -> void:
+		# Green only when sending them again looks safe.
+		var chance: float = Stronghold.difficulty(report.location, report.members).chance
+		if Stronghold.state.world.get(report.location, {}).get("scouted", false):
+			chance = Combat.win_chance(Stronghold.warband(report.members, report.location), WorldRules.enemy_group(report.location))
+		column.add_child(UiKit.risk_button("Send them again", chance, func() -> void:
 			Stronghold.send_run(report.location, report.members)))
 	elif not again.is_empty():
 		column.add_child(UiKit.label("Some of them are wounded or away. Pick a new warband on the Place tab.", UiKit.SMALL, Tiles.TEXT_DIM))

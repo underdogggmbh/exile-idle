@@ -111,7 +111,7 @@ func _row(entry: Dictionary) -> Control:
 	text.add_child(UiKit.label(NewsBar._age_text(entry) + ("   new" if unread else ""), UiKit.SMALL, Tiles.GOLD if unread else Tiles.TEXT_DIM))
 	var action: Dictionary = entry.get("action", {})
 	if not action.is_empty() and NewsBar.action_possible(action):
-		var b := UiKit.primary(action.label, func() -> void: NewsBar.run_action(action, bar))
+		var b := UiKit.button(action.label, func() -> void: NewsBar.run_action(action, bar))
 		b.size_flags_vertical = SIZE_SHRINK_CENTER
 		row.add_child(b)
 	return card

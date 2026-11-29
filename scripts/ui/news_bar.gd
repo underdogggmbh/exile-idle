@@ -9,7 +9,7 @@ signal feed_requested
 
 const KIND_TONES := {
 	"upgrade": "good", "win": "good", "level": "good", "loss": "bad", "bad": "bad", "built": "good", "keep": "good",
-	"item": "info", "healed": "info", "scouts": "info", "info": "info", "raid": "bad",
+	"item": "info", "healed": "info", "scouts": "info", "info": "info", "raid": "bad", "raid_safe": "info",
 }
 const MESSAGE_SECONDS := 5.0
 
@@ -42,7 +42,8 @@ func _ready() -> void:
 	row.add_child(_text)
 	_age = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
 	row.add_child(_age)
-	_action = UiKit.primary("", _on_action)
+	# A normal button: the screen above has the one green button.
+	_action = UiKit.button("", _on_action)
 	_action.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(_action)
 	_feed_button = UiKit.button("All news", func() -> void: feed_requested.emit())

@@ -122,8 +122,9 @@ func _build_runs() -> void:
 		if timer.kind == "raid":
 			what = "Raiders"
 			var holds := float(incoming.get("hold", 0.0)) >= RaidRules.HOLD_ENOUGH
-			chip = UiKit.chip("", "warn" if holds else "bad", func() -> void: navigate.emit({"tab": "Stronghold", "building": "walls"}))
-			chip.icon = Tiles.texture(StrongholdMap.WARNING)
+			var verdict := RaidRules.verdict(float(incoming.get("hold", 0.0)))
+			chip = UiKit.chip("", verdict[1], func() -> void: navigate.emit({"tab": "Stronghold", "building": "walls"}))
+			chip.icon = Tiles.texture(Tiles.SHIELD if verdict[2] == "whole" else StrongholdMap.WARNING)
 			chip.tooltip_text = "%s are on their way. %s" % [incoming.place.name,
 				"The walls and the fighters at home should hold them." if holds else "The walls may fall: keep fighters home, or pay them to turn back."]
 		elif timer.kind == "run":

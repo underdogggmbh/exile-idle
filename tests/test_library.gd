@@ -174,6 +174,9 @@ func _library_actions() -> void:
 
 	check("spirit gems cut into buffs", hold.cut_gem(_fighter("farmhand"), ids["Uncut Spirit Gem (Level 10)"], "Herald of Ash").ok, true)
 	check("a buff adds damage", hold.stats_of(_fighter("farmhand")).dps > 0, true)
+	check("spirit gems do not level a skill that hits", hold.level_problem(s.fighters[poacher], {"kind": "uncut_spirit", "level": 20}) != "", true)
+	check("skill gems do not level a buff", hold.level_problem(s.fighters[_fighter("farmhand")], {"kind": "uncut_skill", "level": 20}) != "", true)
+	check("spirit gems level a buff", hold.level_problem(s.fighters[_fighter("farmhand")], {"kind": "uncut_spirit", "level": 20}), "")
 
 	# A weapon change that breaks a skill is in the news.
 	check("take the bow off", hold.unequip(poacher, "weapon").ok, true)

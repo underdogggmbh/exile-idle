@@ -54,6 +54,8 @@ const TIMBER := Vector2i(6, 2)
 const STONE := Vector2i(0, 13)
 const IRON := Vector2i(43, 5)
 const BANNER := Vector2i(17, 7)
+## The walls against raiders (whole, cracked or split by the verdict).
+const SHIELD := Vector2i(39, 4)
 const PERSON := Vector2i(24, 0)
 const RESOURCE_ICONS := {"gold": Vector2i(41, 3), "provisions": PROVISIONS, "timber": TIMBER, "stone": STONE, "iron": IRON, "captives": PERSON}
 const WATER_EDGE := Vector2i(8, 4)

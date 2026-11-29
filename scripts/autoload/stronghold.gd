@@ -811,22 +811,26 @@ func attention() -> Array:
 
 ## A rough guess of how a place goes for your strongest warband: {"chance", "word", "tone"}.
 ## Cached until the strongest warband changes.
-func difficulty(location: Variant) -> Dictionary:
+## A rough win chance and its word. With picked members ({id, row}) it guesses for that warband,
+## otherwise for the six strongest fighters.
+func difficulty(location: Variant, picked: Array = []) -> Dictionary:
 	var location_id: String = location.get("id", location.get("name", "")) if location is Dictionary else location
-	var ids: Array = state.fighters.keys()
-	var powers := {}
-	for fighter_id in ids:
-		powers[fighter_id] = stats_of(fighter_id).power
-	ids.sort_custom(func(a: String, b: String) -> bool: return powers[a] > powers[b])
-	ids = ids.slice(0, 6)
+	var members: Array = []
+	if picked.is_empty():
+		var ids: Array = state.fighters.keys()
+		var powers := {}
+		for fighter_id in ids:
+			powers[fighter_id] = stats_of(fighter_id).power
+		ids.sort_custom(func(a: String, b: String) -> bool: return powers[a] > powers[b])
+		for fighter_id in ids.slice(0, 6):
+			members.append({"id": fighter_id, "row": "front" if stats_of(fighter_id).role == "melee" else "back"})
+	else:
+		members = picked
 	var key := location_id
-	for fighter_id in ids:
-		key += "|%s:%d" % [fighter_id, roundi(powers[fighter_id])]
+	for m in members:
+		key += "|%s:%s:%d" % [m.id, m.row, roundi(stats_of(m.id).power)]
 	if _difficulty_cache.has(key):
 		return _difficulty_cache[key]
-	var members: Array = []
-	for fighter_id in ids:
-		members.append({"id": fighter_id, "row": "front" if stats_of(fighter_id).role == "melee" else "back"})
 	var chance := 0.0
 	if not members.is_empty():
 		chance = Combat.win_chance(warband(members, location), WorldRules.enemy_group(location), 8)
@@ -1438,6 +1442,12 @@ func level_problem(f: Dictionary, gem: Dictionary) -> String:
 		return "No skill to level yet."
 	if int(skill.level) >= SkillRules.MAX_LEVEL:
 		return "%s is at the highest level." % skill.name
+	# Like PoE2: lasting buffs level with uncut spirit gems, every other skill with uncut skill gems.
+	var buff := SkillRules.kind_of(skill) == "buff"
+	if buff and gem.get("kind", "") != "uncut_spirit":
+		return "%s is a lasting buff: it levels with uncut spirit gems." % skill.name
+	if not buff and gem.get("kind", "") == "uncut_spirit":
+		return "Uncut spirit gems level lasting buffs only."
 	if int(gem.level) < int(skill.level):
 		return "Needs an uncut gem of level %d or more." % int(skill.level)
 	return ""
@@ -1535,7 +1545,7 @@ func _start_raid(source_id: String) -> void:
 	_update_hold()
 	var text := "%s are on their way and reach the walls in %s." % [place.name, UiKit.duration(minutes * 60.0)]
 	if float(state.raid.incoming.hold) >= RaidRules.HOLD_ENOUGH:
-		_news(text + " The walls and the fighters at home should hold them.", "raid", {"tab": "Stronghold", "building": "walls"})
+		_news(text + " The walls and the fighters at home should hold them.", "raid_safe", {"tab": "Stronghold", "building": "walls"})
 	else:
 		state.raid.incoming.warned_fall = true
 		_news(text + " The walls may fall: keep fighters home, or pay %d gold and they turn back." % cost, "raid",

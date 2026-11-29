@@ -22,6 +22,8 @@ const TRIBUTE_SHARE := 0.4
 const TRIBUTE_FLOOR_PER_TIER := 10
 ## The walls "hold" when they win at least this share of simulated fights.
 const HOLD_ENOUGH := 0.5
+## At or above this the walls look safe.
+const SAFE_HOLD := 0.85
 const WALL_RESISTS := {"fire": 30, "cold": 50, "lightning": 50, "chaos": 75}
 const DEFENSE_SAMPLES := 10
 
@@ -59,6 +61,16 @@ static func mood(state: Dictionary) -> Array:
 	if share >= 0.4:
 		return ["Restless", "warn"]
 	return ["Calm", "good"]
+
+
+## What the walls look like against raiders with this hold chance: [word, tone, shield].
+## shield: "whole" (they hold), "cracked" (close), "split" (they may fall).
+static func verdict(hold: float) -> Array:
+	if hold >= SAFE_HOLD:
+		return ["Holds", "good", "whole"]
+	if hold >= HOLD_ENOUGH:
+		return ["Close", "warn", "cracked"]
+	return ["Falls", "bad", "split"]
 
 
 static func walls(state: Dictionary) -> Dictionary:

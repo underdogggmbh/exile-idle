@@ -60,8 +60,17 @@ func refresh() -> void:
 	var pool: Array = Stronghold.state.tavern.pool
 	if pool.is_empty():
 		_cards.add_child(UiKit.label("Nobody is looking for work right now.", UiKit.BODY, Tiles.TEXT_DIM))
+	# One green Hire: the strongest recruit you can afford right now.
+	var best := -1
+	var best_power := -1.0
+	if Stronghold.state.fighters.size() < Stronghold.beds():
+		for i in pool.size():
+			var power: float = FighterStats.compute(pool[i], {}).power
+			if Stronghold.state.gold >= int(pool[i].fee) and power > best_power:
+				best = i
+				best_power = power
 	for i in pool.size():
-		_cards.add_child(_card(pool[i], i))
+		_cards.add_child(_card(pool[i], i, i == best))
 
 
 func _tick() -> void:
@@ -72,7 +81,7 @@ func _tick() -> void:
 	_refresh_label.text = "New faces in %s" % UiKit.duration(wait)
 
 
-func _card(recruit: Dictionary, index: int) -> Control:
+func _card(recruit: Dictionary, index: int, main: bool) -> Control:
 	var bg: Dictionary = CompanyRules.BACKGROUNDS[recruit.background]
 	var stats := FighterStats.compute(recruit, {})
 	var captive: bool = recruit.background == "captive"
@@ -125,7 +134,8 @@ func _card(recruit: Dictionary, index: int) -> Control:
 		if StrongholdRules.open_slots(Stronghold.state) <= 0:
 			work.tooltip_text += "\nNo free worker slot right now: they wait idle until a farm, camp or quarry has room."
 		foot.add_child(work)
-	var hire := UiKit.primary("Hire for %d gold" % recruit.fee, func() -> void: Stronghold.hire(index))
+	var hire := UiKit.primary("Hire for %d gold" % recruit.fee, func() -> void: Stronghold.hire(index)) if main \
+		else UiKit.button("Hire for %d gold" % recruit.fee, func() -> void: Stronghold.hire(index))
 	if Stronghold.state.fighters.size() >= Stronghold.beds():
 		hire.disabled = true
 		hire.tooltip_text = "All beds are taken. Dismiss someone first."

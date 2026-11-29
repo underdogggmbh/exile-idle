@@ -368,6 +368,34 @@ static func expedition(item: Dictionary) -> Dictionary:
 	}
 
 
+## What an expedition's mods add up to, one entry per effect: [{"key", "amount", "text"}]. Two mods with the
+## same effect show once, with their total.
+static func expedition_effects(trip: Dictionary) -> Array:
+	var effects: Dictionary = trip.get("effects", {})
+	var out: Array = []
+	var pct := func(v: float) -> int: return roundi(absf(v) * 100.0)
+	var more := {"pack": "%d%% more enemies, and more loot", "life": "enemies have %d%% more life",
+		"damage": "enemies deal %d%% more damage", "armour": "enemies have %d%% more armour",
+		"evasion": "enemies dodge %d%% more", "rarity": "%d%% more loot"}
+	for key in more:
+		var amount := float(effects.get(key, 0.0))
+		if amount > 0.0:
+			out.append({"key": key, "amount": amount, "text": more[key] % pct.call(amount)})
+	var extra: Dictionary = effects.get("extra", {})
+	for kind in extra:
+		if float(extra[kind]) > 0.0:
+			out.append({"key": "extra_" + kind, "amount": float(extra[kind]),
+				"text": "enemies add %d%% %s damage" % [pct.call(float(extra[kind])), kind]})
+	if float(effects.get("curse_res", 0.0)) < 0.0:
+		var res := float(effects.curse_res)
+		out.append({"key": "curse_res", "amount": res,
+			"text": "your fighters have %d%% less fire, cold and lightning resistance" % roundi(absf(res))})
+	if float(effects.get("curse_damage", 0.0)) < 0.0:
+		var dmg := float(effects.curse_damage)
+		out.append({"key": "curse_damage", "amount": dmg, "text": "your fighters deal %d%% less damage" % pct.call(dmg)})
+	return out
+
+
 ## Which WAYSTONE_MODS entry a line matches: {"key", "value"} or {}.
 static func _waystone_match(line: String) -> Dictionary:
 	for entry in WAYSTONE_MODS:

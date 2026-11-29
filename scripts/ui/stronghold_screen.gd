@@ -19,6 +19,8 @@ var _body: VBoxContainer
 var _countdowns: Array = []
 var _orb := ""
 var _last_craft := ""
+## The item the last orb went on. It stays on top after the craft, even when the orb no longer fits it.
+var _last_item := ""
 var _flash_item := ""
 var _market_label: Label
 var _market_hour := -1
@@ -89,6 +91,7 @@ func refresh() -> void:
 	_raid_label = null
 	if selected != "" and not Stronghold.state.buildings.get(selected, {}).get("kind", "") == "forge":
 		_last_craft = ""
+		_last_item = ""
 	if selected == "":
 		_overview()
 	else:
@@ -488,9 +491,12 @@ func _raid_card() -> void:
 	var state: Dictionary = Stronghold.state
 	var incoming: Dictionary = state.raid.incoming
 	var place: Dictionary = incoming.place
+	# Everything on the card follows the verdict, so a raid the walls hold does not look like danger.
+	var verdict := RaidRules.verdict(float(incoming.hold))
+	var tone_color := UiKit.tone_color(verdict[1])
 	var card := UiKit.panel(Tiles.PANEL_LIGHT, 10)
 	var style := UiKit.box(Tiles.PANEL_LIGHT, 6, 10)
-	style.border_color = Tiles.BAD
+	style.border_color = tone_color
 	style.border_width_left = 3
 	card.add_theme_stylebox_override("panel", style)
 	_body.add_child(card)
@@ -500,11 +506,11 @@ func _raid_card() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	column.add_child(head)
-	head.add_child(Tiles.icon_rect(StrongholdMap.WARNING, 28))
-	var title := UiKit.short_label(place.name, UiKit.LARGE, Tiles.WARN)
+	head.add_child(Tiles.icon_rect(StrongholdMap.WARNING if verdict[2] != "whole" else Tiles.SHIELD, 28))
+	var title := UiKit.short_label(place.name, UiKit.LARGE, tone_color if verdict[2] != "whole" else Tiles.TEXT)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(title)
-	_raid_label = UiKit.label("", UiKit.LARGE, Tiles.WARN)
+	_raid_label = UiKit.label("", UiKit.LARGE, tone_color if verdict[2] != "whole" else Tiles.TEXT)
 	head.add_child(_raid_label)
 	column.add_child(_wrapped(place.text, UiKit.SMALL, Tiles.TEXT_DIM))
 
@@ -531,17 +537,10 @@ func _raid_card() -> void:
 		else "Nobody is home to defend. Only the %s stands in the way." % walls_name
 	column.add_child(_wrapped(who, UiKit.BODY, Tiles.TEXT if not home.is_empty() else Tiles.WARN))
 	var chance := float(incoming.hold)
-	var word := ["Lost", "bad"]
-	if chance >= 0.85:
-		word = ["Safe", "good"]
-	elif chance >= 0.55:
-		word = ["Fair", "warn"]
-	elif chance >= 0.2:
-		word = ["Risky", "warn"]
-	var odds := "Looks %s" % str(word[0]).to_lower()
+	var odds := "The walls: %s" % str(verdict[0]).to_lower()
 	if RaidRules.has_watchtower(state):
-		odds = "%s: the walls hold in %d%% of fights" % [word[0], roundi(chance * 100.0)]
-	column.add_child(UiKit.tip(UiKit.label(odds, UiKit.LARGE, UiKit.tone_color(word[1])),
+		odds = "%s: the walls hold in %d%% of fights" % [verdict[0], roundi(chance * 100.0)]
+	column.add_child(UiKit.tip(UiKit.label(odds, UiKit.LARGE, tone_color),
 		"With who is home right now. Warbands back before the raiders arrive help defend. Wounded fighters do not."))
 
 	var cost := int(incoming.tribute)
@@ -775,7 +774,11 @@ func _forge(building_id: String) -> void:
 	var forge_level := int(state.buildings[building_id].level)
 	_body.add_child(UiKit.tip(UiKit.heading("Craft with orbs"), UiKit.TIPS.orbs))
 	var orbs: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return not ItemCraft.orb_of(i).is_empty())
-	if orbs.is_empty():
+	if orbs.is_empty() and _last_item != "" and state.armory.has(_last_item):
+		# The last orb is used up: still show what it did.
+		_body.add_child(_wrapped(_last_craft, UiKit.BODY, Tiles.GOOD))
+		_body.add_child(_item_card(state.armory[_last_item]))
+	elif orbs.is_empty():
 		_body.add_child(_wrapped("No orbs in the stash yet. Hover an Orb of Transmutation, Augmentation, Regal or Alchemy in PoE2 and press %s." % ItemBridge.hotkey,
 			UiKit.BODY, Tiles.TEXT_DIM))
 	else:
@@ -804,6 +807,7 @@ func _orb_picker(orbs: Array, forge_level: int) -> void:
 		var b := UiKit.toggle(text, group, func() -> void:
 			_orb = orb_item.id
 			_last_craft = ""
+			_last_item = ""
 			refresh())
 		b.add_theme_font_size_override("font_size", UiKit.SMALL)
 		b.tooltip_text = orb.text
@@ -818,11 +822,21 @@ func _orb_picker(orbs: Array, forge_level: int) -> void:
 	if int(orb.forge) > forge_level:
 		_body.add_child(_wrapped("Upgrade the forge to level %d to use this orb." % orb.forge, UiKit.BODY, Tiles.WARN))
 		return
+	if _last_item != "" and state.armory.has(_last_item):
+		# The crafted item stays in view, with Use when the orb still fits it.
+		var crafted: Dictionary = state.armory[_last_item]
+		if ItemCraft.can_craft(crafted) and ItemCraft.orb_problem(crafted, orb) == "":
+			_body.add_child(_craft_row(crafted, picked, orb))
+		else:
+			var card := _item_card(crafted)
+			_body.add_child(card)
+			if crafted.id == _flash_item:
+				(func() -> void: UiKit.flash(card, 1.6)).call_deferred()
 
 	var fits: Array = []
 	var others := {}
 	for item in state.armory.values():
-		if not ItemCraft.can_craft(item):
+		if not ItemCraft.can_craft(item) or item.id == _last_item:
 			continue
 		var problem := ItemCraft.orb_problem(item, orb)
 		var owner := Stronghold.worn_by(item.id)
@@ -833,7 +847,8 @@ func _orb_picker(orbs: Array, forge_level: int) -> void:
 		else:
 			others[problem] = others.get(problem, 0) + 1
 	if fits.is_empty():
-		_body.add_child(_wrapped("Nothing in the armory fits this orb. %s" % _most_common(others), UiKit.BODY, Tiles.TEXT_DIM))
+		if _last_item == "":
+			_body.add_child(_wrapped("Nothing in the armory fits this orb. %s" % _most_common(others), UiKit.BODY, Tiles.TEXT_DIM))
 		return
 	fits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var wa := Stronghold.worn_by(a.id) != ""
@@ -875,6 +890,7 @@ func _use_orb(item_id: String, orb_id: String) -> void:
 	if result.get("ok", false):
 		var item: Dictionary = Stronghold.state.armory.get(item_id, {})
 		_last_craft = "%s on %s: %s." % [orb_name, item.get("name", "the item"), result.result]
+		_last_item = item_id
 		_flash_item = item_id
 		refresh()
 		_flash_item = ""

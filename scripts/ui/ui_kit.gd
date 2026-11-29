@@ -10,6 +10,10 @@ const LARGE := 20
 const TITLE := 24
 const HUGE := 30
 
+## Win chances for button colors: at or above SAFE the button is green, below RISKY it is red.
+const SAFE_CHANCE := 0.55
+const RISKY_CHANCE := 0.2
+
 ## Plain explanations, used as tooltips wherever the word shows up.
 const TIPS := {
 	"power": "Power: damage and toughness together. Higher is better.",
@@ -107,6 +111,20 @@ static func quiet(text: String, on_press: Callable) -> Button:
 
 static func danger(text: String, on_press: Callable) -> Button:
 	return button(text, on_press, "DangerButton")
+
+
+## A button whose color carries the risk: green when the odds are good, plain when risky,
+## red when a loss is likely. chance is 0..1.
+static func risk_button(text: String, chance: float, on_press: Callable) -> Button:
+	if chance >= SAFE_CHANCE:
+		return primary(text, on_press)
+	if chance >= RISKY_CHANCE:
+		var b := button(text, on_press)
+		b.tooltip_text = "Risky: about %d%% to win." % roundi(chance * 100.0)
+		return b
+	var d := danger(text, on_press)
+	d.tooltip_text = "A loss is likely: about %d%% to win." % roundi(chance * 100.0)
+	return d
 
 
 ## A toggle button for tabs, filters and choices. Selected ones get gold text and a gold line.
@@ -208,11 +226,12 @@ static func flash(c: CanvasItem, seconds: float = 0.9) -> void:
 	tween.tween_property(c, "modulate", Color.WHITE, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
-## A slow, soft breathing loop to point at the next step. Returns the tween so it can be stopped.
+## Three soft breaths to point at the next step, then it stays a little brighter. No endless loop, so
+## nothing redraws while PoE2 needs the frames. Returns the tween so it can be stopped.
 static func pulse(c: CanvasItem) -> Tween:
-	var tween := c.create_tween().set_loops()
+	var tween := c.create_tween().set_loops(3)
 	tween.tween_property(c, "modulate", Color(1.35, 1.25, 0.9), 0.7).set_trans(Tween.TRANS_SINE)
-	tween.tween_property(c, "modulate", Color.WHITE, 0.7).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(c, "modulate", Color(1.12, 1.08, 0.97), 0.7).set_trans(Tween.TRANS_SINE)
 	return tween
 
 

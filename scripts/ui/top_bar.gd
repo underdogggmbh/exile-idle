@@ -141,8 +141,11 @@ func _process(_delta: float) -> void:
 			counter.shown = target
 		counter.label.text = UiKit.short(counter.shown)
 		if key != "gold":
+			# Only restyle when it changes: a theme override every frame would redraw every frame.
 			var full := target >= StrongholdRules.storage(Stronghold.state)
-			counter.label.add_theme_color_override("font_color", Tiles.WARN if full else Tiles.TEXT)
+			if counter.get("full", false) != full:
+				counter.full = full
+				counter.label.add_theme_color_override("font_color", Tiles.WARN if full else Tiles.TEXT)
 	_morale.visible = Stronghold.low_morale()
 	_morale.text = "Hungry!" if Stronghold.state.hungry else "Wages unpaid!"
 	_speed.text = "x%d" % Stronghold.time_scale if Stronghold.time_scale > 1.0 else ""
