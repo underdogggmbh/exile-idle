@@ -49,8 +49,8 @@ cd tools/poe-hotkey
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
 ```
 
-Helper options: `--key B --mods ctrl` changes the hotkey, `--simple` copies without mod tiers,
-`--any-window` reacts outside PoE (testing only).
+Helper options: `--key B --mods ctrl` changes the hotkey, `--advanced` copies with mod tiers
+(Ctrl+Alt+C, can leave PoE tooltips stuck), `--any-window` reacts outside PoE (testing only).
 
 ## Assets
 

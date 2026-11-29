@@ -3,9 +3,9 @@
 // poe-hotkey is the small helper that runs next to the game.
 //
 // While Path of Exile is the active window it listens for one hotkey (Ctrl+B by default).
-// On a press it asks PoE to copy the hovered item (Ctrl+Alt+C), reads the item text from the
-// clipboard, puts the old clipboard text back, and sends the item to the game over localhost UDP.
-// One key press does exactly one copy, the same thing PoE trade tools do.
+// On a press it sends PoE's own copy command (Ctrl+C) for the hovered item, reads the item text
+// from the clipboard, puts the old clipboard text back, and sends the item to the game over
+// localhost UDP. One key press does exactly one copy, the same thing PoE trade tools do.
 package main
 
 import (
@@ -104,7 +104,7 @@ type helper struct {
 	mods       uint32
 	key        uint32
 	hotkeyName string
-	simpleCopy bool
+	advanced   bool
 	anyWindow  bool
 	parent     windows.Handle
 	registered bool
@@ -117,7 +117,7 @@ func main() {
 	keyName := flag.String("key", "B", "hotkey key: a letter, a digit or F1 to F12")
 	modNames := flag.String("mods", "ctrl", "hotkey modifiers, comma separated: ctrl, alt, shift")
 	parentPID := flag.Int("parent", 0, "exit when this process (the game) exits")
-	simple := flag.Bool("simple", false, "use Ctrl+C instead of Ctrl+Alt+C (no mod tiers)")
+	advanced := flag.Bool("advanced", false, "copy with Ctrl+Alt+C to get mod tiers (can leave PoE tooltips stuck)")
 	anyWindow := flag.Bool("any-window", false, "react in every window, not just Path of Exile (for testing)")
 	logPath := flag.String("log", "", "write a log file here")
 	flag.Parse()
@@ -154,7 +154,7 @@ func main() {
 		mods:       mods,
 		key:        key,
 		hotkeyName: hotkeyLabel(*modNames, *keyName),
-		simpleCopy: *simple,
+		advanced:   *advanced,
 		anyWindow:  *anyWindow,
 	}
 	if *parentPID > 0 {
@@ -256,7 +256,8 @@ func (h *helper) capture() {
 	}
 }
 
-// pressCopy sends Ctrl+Alt+C (or Ctrl+C). The player is usually still holding Ctrl from the hotkey.
+// pressCopy sends Ctrl+C (or Ctrl+Alt+C in advanced mode). The player is usually still holding
+// Ctrl from the hotkey, so most of the time this is just one C tap.
 func (h *helper) pressCopy() {
 	ctrlHeld := keyDown(vkControl)
 	altHeld := keyDown(vkMenu)
@@ -269,11 +270,11 @@ func (h *helper) pressCopy() {
 	if !ctrlHeld {
 		inputs = append(inputs, keyEvent(vkControl, false))
 	}
-	if !h.simpleCopy && !altHeld {
+	if h.advanced && !altHeld {
 		inputs = append(inputs, keyEvent(vkMenu, false))
 	}
 	inputs = append(inputs, keyEvent(vkC, false), keyEvent(vkC, true))
-	if !h.simpleCopy && !altHeld {
+	if h.advanced && !altHeld {
 		inputs = append(inputs, keyEvent(vkMenu, true))
 	}
 	if !ctrlHeld {
@@ -282,7 +283,11 @@ func (h *helper) pressCopy() {
 	if shiftHeld {
 		inputs = append(inputs, keyEvent(vkShift, false))
 	}
-	procSendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
+	// One event at a time with a short gap, so the game sees every press and release.
+	for i := range inputs {
+		procSendInput.Call(1, uintptr(unsafe.Pointer(&inputs[i])), unsafe.Sizeof(inputs[i]))
+		time.Sleep(8 * time.Millisecond)
+	}
 }
 
 func (h *helper) send(payload map[string]any) {
