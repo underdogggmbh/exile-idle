@@ -82,6 +82,12 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   `scripts/ui/title_screen.gd` over main (`main.show_title`; screenshot runs turn it off), a new game plays
   `story_intro.gd`, whose pictures `story_scene.gd` paints. On a first start the title holds saves back
   (`Stronghold.hold_saves`). Co-op picks up after a restart from the title's green button (`Net.resume`).
+- What you see (`docs/DESIGN.md`, What you see): `scripts/stronghold/reveal_rules.gd` (RevealRules) says when a
+  tab, counter or system appears (`due`), what is on screen (`shown`, `tab_shown`, `place_seen`, `kind_seen`)
+  and how far the map reaches (`map_tier`). `Stronghold._reveal_tick()` keeps reveals in `state.revealed` and
+  `state.map_tier` and announces each once. `scripts/ui/intro_card.gd` (IntroCard) is the card at the top of a
+  tab, shown by `main._refresh_card()`; `Settings.seen_cards` and `Settings.visited_tabs` (gold "new" badge) are
+  per PC. Screens check `RevealRules.shown` before drawing a part; rules never do. Classic saves show everything.
 - Pace (`docs/DESIGN.md`, Pace): warbands keep going (`send_run(..., keep_going)`, action `keep_going` with `on` and
   an optional `to`; `run.repeat`, `run.roster`, `run.streak`, `run.next`, `run.auto`). `_finish_run` asks
   `_repeat_problem` and `_relaunch`; routine wins file their report (`read`) and news with `extra`

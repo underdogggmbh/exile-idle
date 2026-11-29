@@ -101,6 +101,43 @@ the fire), 100 gold, a little food and no timber. The guide walks eight steps, e
 
 Saves from before the opening keep their old start and their old six steps.
 
+## What you see
+
+The friend sees the game for the first time at the LAN, mostly out of the corner of an eye. A screen full of
+tabs, counters and systems on minute one is a reason to stay in PoE2. So a new stronghold shows only what the
+next step needs, and the game appears piece by piece as it starts to matter. Progress is power and also what
+is on the screen.
+
+| When | What appears |
+| --- | --- |
+| Start | The Company tab, gold. A card says what the game is and that the bar above always shows the next step. |
+| First item equipped | The War Table tab (only the wreck and Millbrook on the map), food. |
+| The wreck cleared | Timber. |
+| First report read | The Stronghold tab. The build list holds only what the camp can build. |
+| Tavern rebuilding | The Tavern tab. |
+| First hire | Keep going on the war table. |
+| First building that makes things | Workers. Then the first steps are done: goals, co-op button, and the build list shows the next stage's buildings, locked. |
+| A fighter reaches level 2 | Level ups and perks. |
+| A place of tier 2 taken | Fire, cold, lightning and chaos: resistances on the fighter panel. |
+| Keep 2 (the outpost), or the first raid | Stone and iron, raids and the defense row. |
+| First gem, orb or waystone | The stash and its filter in the armory. |
+| Library, or a fighter with a skill | Skills on the fighter panel. |
+| War table 2 or a waystone | Expeditions. |
+| War table 2 or tier 6 taken | The other regions. |
+
+The map grows with the company: places up to one tier past the strongest taken are on it, the rest are a faint
+"?" ("New on the map: ..." in the news when more appear).
+
+Rules:
+
+- Only what is shown changes. Every rule works the same whether its screen is out yet or not.
+- Nothing disappears again: what appeared is kept in the save (`state.revealed`, `state.map_tier`).
+- Each new tab or system is announced once in the news, and a short card at the top of its tab says what it
+  is and why it matters (an icon, a title, two lines, Got it). One card at a time, once per PC: the friend
+  who joins sees the cards for what the host already has, one per tab as they look around.
+- A tab the player has not opened yet carries a gold "new" badge.
+- Saves from before the opening see everything from the start, without cards.
+
 ## Core loop
 
 1. Recruit fighters at the tavern.
@@ -271,6 +308,9 @@ If something has to give, raids and the library go last.
 - Polish pass (Nov 29): fights roll each enemy 20% stronger or weaker, so odds are graded instead of 0 or
   100%. The Marches moved up one tier. Raiders come at least one tier under your strongest taken place.
   Attacks have their own warning sound. Guide goals for a first orb, the market and the trophy hall.
+- What you see (Nov 29): a new stronghold starts with one tab and gold; tabs, counters, map places and
+  systems appear as they start to matter, each with a news line and a card at the top of its tab (see What
+  you see).
 
 ## Parked ideas
 

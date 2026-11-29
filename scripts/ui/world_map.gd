@@ -92,7 +92,11 @@ func _draw() -> void:
 
 	var home_cell: Vector2i = WorldRules.REGIONS[region].home
 	var home := _center(home_cell)
-	var places := WorldRules.region_locations(region)
+	# The map grows with the company (RevealRules.map_tier): places further out are a faint "?" until then.
+	var places := _seen_places()
+	for location_id in WorldRules.region_locations(region):
+		if not location_id in places:
+			_tile(WorldRules.LOCATIONS[location_id].cell, Tiles.UNKNOWN, Color(1, 1, 1, 0.16), Vector2(CELL * 0.25, CELL * 0.25), 0.5)
 	for location_id in places:
 		_dashed(home, _center(WorldRules.LOCATIONS[location_id].cell), ROAD_COLOR)
 
@@ -315,8 +319,13 @@ func _center(cell: Vector2i) -> Vector2:
 	return Vector2(cell) * CELL + Vector2(CELL, CELL) / 2.0
 
 
+## The places of this region that are on the map yet.
+func _seen_places() -> Array:
+	return WorldRules.region_locations(region).filter(func(id: String) -> bool: return RevealRules.place_seen(Stronghold.state, id))
+
+
 func _location_at(point: Vector2) -> String:
-	for location_id in WorldRules.region_locations(region):
+	for location_id in _seen_places():
 		var rect := Rect2(Vector2(WorldRules.LOCATIONS[location_id].cell) * CELL, Vector2(CELL, CELL)).grow(8)
 		if rect.has_point(point):
 			return location_id

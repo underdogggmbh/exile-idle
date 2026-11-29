@@ -28,6 +28,13 @@ func _opening() -> void:
 	check("the keep is a camp", StrongholdRules.stage(s), "Camp")
 	check("three can sleep by the fire", hold.beds(), 3)
 	check("nobody comes to a burned tavern", StrongholdRules.tavern_faces(s), 0)
+	# What the screens show grows with the game: at first only the company.
+	check("a new game starts with only the company on screen", RevealRules.tab_shown(s, "War Table"), false)
+	check("no stronghold tab yet", RevealRules.tab_shown(s, "Stronghold"), false)
+	check("no tavern tab yet", RevealRules.tab_shown(s, "Tavern"), false)
+	check("the map shows only the nearest places", RevealRules.place_seen(s, "millbrook") and not RevealRules.place_seen(s, "toll_road"), true)
+	check("the build list shows only what the camp can build",
+		RevealRules.kind_seen(s, "lumber_camp") and not RevealRules.kind_seen(s, "forge"), true)
 	check("the first news says what happened", str(s.news[0].text).contains("washed up"), true)
 	hold.advance(1.0)
 	check("so the tavern stays empty", s.tavern.pool.size(), 0)
@@ -49,6 +56,9 @@ func _opening() -> void:
 
 	# 3. Clear the wreck: harmless, one fight only.
 	check("guide step 3: clear the wreck", GuideRules.current(s).id, "shore")
+	check("equipped: the war table appears", RevealRules.tab_shown(s, "War Table"), true)
+	check("with the food raids need", RevealRules.shown(s, "provisions"), true)
+	check("and says so in the news", s.news.any(func(n: Dictionary) -> bool: return str(n.text).begins_with("The war table is open")), true)
 	check("the step names the castaway", GuideRules.current(s).text.contains(str(first.name).split(" ")[0]), true)
 	check("the wreck looks easy", hold.difficulty("shore").word, "Easy")
 	var members: Array = [{"id": first.id, "row": "front"}]
@@ -66,11 +76,16 @@ func _opening() -> void:
 	check("so nobody goes again", hold.send_run("shore", members).get("ok", true), false)
 
 	# 4. The report.
+	check("timber from the wreck shows in the top bar", RevealRules.shown(s, "timber"), true)
+	check("the stronghold waits for the report", RevealRules.tab_shown(s, "Stronghold"), false)
 	hold.mark_reports_read()
+	hold.advance(1.0)
+	check("report read: the stronghold appears", RevealRules.tab_shown(s, "Stronghold"), true)
 	# 5. Rebuild the tavern.
 	check("guide step 5: rebuild the tavern", GuideRules.current(s).id, "tavern")
 	check("the tavern can be rebuilt now", StrongholdRules.upgrade_problem(s, "tavern"), "")
 	check("rebuild it", hold.upgrade_building("tavern").ok, true)
+	check("the tavern tab appears while it goes up", RevealRules.tab_shown(s, "Tavern"), true)
 	check("guide: hire once it stands", GuideRules.current(s).text.contains("once the tavern stands"), true)
 	check("still nobody while it is rebuilt", StrongholdRules.tavern_faces(s), 0)
 	hold.advance(3.0 * 60.0)
@@ -96,11 +111,21 @@ func _opening() -> void:
 	# 8. Build a lumber camp.
 	check("guide step 8: a lumber camp", GuideRules.current(s).id, "build")
 	s.gold = maxf(s.gold, 100.0)
+	check("Keep going shows up with Millbrook", RevealRules.shown(s, "keep_going"), true)
 	check("build it", hold.build(0, "lumber_camp").ok, true)
+	check("a building that makes things: workers show up", RevealRules.shown(s, "workers"), true)
+	check("first steps done", RevealRules.shown(s, "goals"), true)
+	check("now the build list also shows what the outpost adds",
+		RevealRules.kind_seen(s, "forge") and not RevealRules.kind_seen(s, "trophy_hall"), true)
+	check("raids stay out of sight in a camp", RevealRules.shown(s, "raids"), false)
+	check("stone too", RevealRules.shown(s, "stone"), false)
 	check("first steps done, the barracks next", GuideRules.current(s).id, "rebuild_barracks")
 	check("the goal says what it gives", GuideRules.current(s).text.contains("beds"), true)
 	hold.advance(30.0 * 60.0)
 	check("Millbrook is angry now", float(s.raid.threat.get("millbrook", 0.0)) > 0.0, true)
+	check("Millbrook taken: the next places appear on the map", RevealRules.place_seen(s, "toll_road"), true)
+	check("and the news names them", s.news.any(func(n: Dictionary) -> bool: return str(n.text).begins_with("New on the map")), true)
+	check("still not the far ones", RevealRules.place_seen(s, "ashford"), false)
 	hold.free()
 
 
@@ -126,6 +151,7 @@ func _ruins() -> void:
 	check("the plain test start keeps three fighters", classic.fighters.size(), 3)
 	check("and every building standing", classic.buildings.values().all(func(b: Dictionary) -> bool: return int(b.level) == 1), true)
 	check("it is not from the shore", GuideRules.from_shore(classic), false)
+	check("it shows everything from the start", RevealRules.tab_shown(classic, "Tavern") and RevealRules.place_seen(classic, "redcliff"), true)
 	check("its guide skips the shore", GuideRules.steps_for(classic).map(func(st: Dictionary) -> String: return st.id),
 		["item", "equip", "raid", "build", "report", "hire"])
 	hold.free()

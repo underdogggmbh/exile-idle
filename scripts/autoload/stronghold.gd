@@ -18,7 +18,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 10
+const SAVE_VERSION := 11
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -309,6 +309,8 @@ func mark_reports_read() -> void:
 			any = true
 	if any:
 		state.stats.reports_read += 1
+		if net_role != "client":
+			_reveal_tick()
 		changed.emit()
 
 
@@ -412,6 +414,7 @@ func _apply(action: Dictionary) -> Dictionary:
 		_:
 			result = {"ok": false}
 	if result.get("ok", false):
+		_reveal_tick()
 		if not state.raid.incoming.is_empty() and action.type in ["send_run", "expedition", "equip", "unequip", "equip_best",
 				"learn", "cut", "level_skill", "support", "remove_support", "hire", "dismiss", "treat"]:
 			_update_hold()
@@ -590,8 +593,11 @@ func advance(seconds: float) -> void:
 		if key != _glance_last:
 			_glance_last = key
 			dirty = true
+		if _reveal_tick():
+			dirty = true
 
 	if dirty:
+		_reveal_tick()
 		changed.emit()
 
 
@@ -725,6 +731,33 @@ func in_streak(fighter_id: String) -> bool:
 		if run.get("repeat", false) and run.get("roster", []).any(func(m: Dictionary) -> bool: return m.id == fighter_id):
 			return true
 	return false
+
+
+## Reveals what the stronghold has grown into (RevealRules): parts of the screens, and places on the map.
+## Each is announced once. True when something appeared.
+func _reveal_tick() -> bool:
+	if not RevealRules.gradual(state):
+		return false
+	var grew := false
+	for key in RevealRules.newly_due(state):
+		state.revealed.append(key)
+		grew = true
+		if RevealRules.NEWS.has(key):
+			_news(RevealRules.NEWS[key][0], "info", RevealRules.NEWS[key][1], {}, [["icon", "unlocks"], ["text", RevealRules.NEWS[key][0]]])
+	var tier := RevealRules.map_tier(state)
+	if tier > int(state.get("map_tier", 1)):
+		var fresh: Array = WorldRules.LOCATIONS.keys().filter(func(id: String) -> bool:
+			var t := int(WorldRules.LOCATIONS[id].tier)
+			return t > int(state.map_tier) and t <= tier and region_open(WorldRules.region_of(id)))
+		state.map_tier = tier
+		grew = true
+		if not fresh.is_empty():
+			var names := PackedStringArray(fresh.map(func(id: String) -> String: return WorldRules.LOCATIONS[id].name))
+			var text := "New on the map: %s." % (names[0] if names.size() == 1 else ", ".join(names.slice(0, names.size() - 1))
+				+ " and " + names[names.size() - 1])
+			_news(text, "info", {"tab": "War Table", "location": fresh[0]}, {}, [["icon", "unlocks"], ["text", names[0]],
+				["word", "+%d" % (names.size() - 1) if names.size() > 1 else "new", "good"]])
+	return grew
 
 
 ## A one-fight place (the wreck) after its fight: picked clean, nothing more to send a warband for.
@@ -2699,6 +2732,8 @@ func new_state(company: Array = STARTING_COMPANY) -> Dictionary:
 		"currency_seen": {},
 		"drill_until": 0.0,
 		"plan": {},
+		"revealed": [],
+		"map_tier": 1,
 		"raid": RaidRules.new_state(),
 		"stats": new_stats(),
 		"created_at": now,
@@ -2897,6 +2932,11 @@ func _normalize(data: Dictionary) -> Dictionary:
 		walls.level = clampi(int(data.buildings.get("keep", {}).get("level", 1)), 1, StrongholdRules.max_level("walls"))
 		data.buildings["walls"] = walls
 	data.drill_until = float(data.drill_until)
+	if old_version < 11 and RevealRules.gradual(data):
+		# A game from the shore saved before the screens grew with it: what it has reached shows, without news.
+		data.revealed = RevealRules.KEYS.filter(func(key: String) -> bool: return RevealRules.due(data, key))
+		data.map_tier = RevealRules.map_tier(data)
+	data.map_tier = int(data.map_tier)
 	for currency in data.currency_seen:
 		data.currency_seen[currency] = int(data.currency_seen[currency])
 	var raid: Dictionary = data.raid

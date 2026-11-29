@@ -29,6 +29,7 @@ var _place_tab: Button
 var _reports_tab: Button
 var _expeditions_tab: Button
 var _region_buttons := {}
+var _region_row: HBoxContainer
 var _body: VBoxContainer
 ## Under the scroll, always visible: the odds, the trip and Send.
 var _footer: VBoxContainer
@@ -48,6 +49,7 @@ func _ready() -> void:
 	var regions := HBoxContainer.new()
 	regions.add_theme_constant_override("separation", 4)
 	left.add_child(regions)
+	_region_row = regions
 	var region_group := ButtonGroup.new()
 	for region in WorldRules.REGION_ORDER:
 		var b := UiKit.toggle(WorldRules.REGIONS[region].name, region_group, func() -> void:
@@ -168,6 +170,14 @@ func refresh() -> void:
 	_reports_tab.text = "Reports (%d new)" % unread if unread > 0 else "Reports"
 	var stones := _waystones().size()
 	_expeditions_tab.text = "Expeditions (%d)" % stones if stones > 0 else "Expeditions"
+	# A new game shows what it needs (RevealRules): reports once a warband went out, expeditions and the other
+	# regions once they can matter.
+	var state: Dictionary = Stronghold.state
+	_reports_tab.visible = not state.reports.is_empty() or not state.runs.is_empty() or int(state.stats.get("runs_sent", 0)) > 0
+	_expeditions_tab.visible = RevealRules.shown(state, "expeditions")
+	_region_row.visible = RevealRules.shown(state, "regions")
+	if (_view == "reports" and not _reports_tab.visible) or (_view == "expeditions" and not _expeditions_tab.visible):
+		_view = "place"
 	for region in _region_buttons:
 		var b: Button = _region_buttons[region]
 		b.set_pressed_no_signal(region == _map.region)

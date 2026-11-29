@@ -17,6 +17,8 @@ var _news: NewsBar
 var _feed: NewsFeed
 var _beacon: Beacon
 var _screens := {}
+## The explanation card for the open tab, when something there is new to this player (IntroCard).
+var _card_slot: MarginContainer
 ## Off for screenshot runs that start straight in the game.
 var show_title := true
 
@@ -39,6 +41,11 @@ func _ready() -> void:
 	column.add_child(_top)
 	_strip = StatusStrip.new()
 	column.add_child(_strip)
+	_card_slot = MarginContainer.new()
+	for side in ["left", "right"]:
+		_card_slot.add_theme_constant_override("margin_" + side, 10)
+	_card_slot.add_theme_constant_override("margin_top", 8)
+	column.add_child(_card_slot)
 
 	var content := MarginContainer.new()
 	content.size_flags_vertical = SIZE_EXPAND_FILL
@@ -67,7 +74,9 @@ func _ready() -> void:
 	_top.tab_selected.connect(_on_tab)
 	_strip.navigate.connect(go)
 	_top.navigate.connect(go)
-	Stronghold.changed.connect(func() -> void: _beacon.update.call_deferred())
+	Stronghold.changed.connect(func() -> void:
+		_beacon.update.call_deferred()
+		_refresh_card())
 	_strip.guide_changed.connect(_on_guide)
 	_news.navigate.connect(go)
 	_news.feed_requested.connect(_feed.toggle)
@@ -134,7 +143,7 @@ func covered() -> bool:
 ## "library_fighter"}.
 func go(link: Dictionary) -> void:
 	var tab: String = link.get("tab", "")
-	if not _screens.has(tab):
+	if not _screens.has(tab) or not RevealRules.tab_shown(Stronghold.state, tab):
 		return
 	_top.select(tab)
 	if link.has("fighter"):
@@ -161,16 +170,37 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		Stronghold.time_scale = TEST_SPEEDS[(index + 1) % TEST_SPEEDS.size()]
 		_news.show_message("Test speed x%d" % Stronghold.time_scale if Stronghold.time_scale > 1.0 else "Normal speed", "info")
 	elif event.keycode >= KEY_1 and event.keycode <= KEY_4:
-		_top.select(TopBar.TABS[event.keycode - KEY_1])
+		var shown: Array = TopBar.TABS.filter(func(t: String) -> bool: return RevealRules.tab_shown(Stronghold.state, t))
+		if event.keycode - KEY_1 < shown.size():
+			_top.select(shown[event.keycode - KEY_1])
 
 
 func _on_tab(tab: String) -> void:
+	Settings.visit_tab(tab)
 	for screen_name in _screens:
 		_screens[screen_name].visible = screen_name == tab
 	if tab == "War Table" and Stronghold.state.reports.any(func(r: Dictionary) -> bool: return not r.read):
 		_war.show_reports()
 	if _beacon != null:
 		_beacon.update.call_deferred()
+	_refresh_card()
+
+
+## Shows the open tab's explanation card, if it has one this player has not seen (IntroCard.pick).
+func _refresh_card() -> void:
+	if _card_slot == null or _top == null:
+		return
+	var want := IntroCard.pick(Stronghold.state, _top.current_tab, Settings.seen_cards)
+	var have: IntroCard = _card_slot.get_child(0) if _card_slot.get_child_count() > 0 else null
+	if have != null and have.key == want and not have.is_queued_for_deletion():
+		return
+	for child in _card_slot.get_children():
+		child.queue_free()
+	_card_slot.visible = want != ""
+	if want != "":
+		_card_slot.add_child(IntroCard.make(want, func(seen: String) -> void:
+			Settings.see_card(seen)
+			_refresh_card()))
 
 
 func _on_guide(_guide: Dictionary) -> void:

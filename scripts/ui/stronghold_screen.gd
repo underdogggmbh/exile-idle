@@ -200,6 +200,8 @@ func _overview() -> void:
 	var made := StrongholdRules.production_per_hour(state)
 	var cap := StrongholdRules.storage(state)
 	for key in StrongholdRules.RESOURCES:
+		if not RevealRules.shown(state, key):
+			continue
 		var have := int(state.resources.get(key, 0))
 		ledger.add_child(UiKit.icon(Tiles.RESOURCE_ICONS[key], 22, key.capitalize()))
 		var fill := HBoxContainer.new()
@@ -225,16 +227,19 @@ func _overview() -> void:
 	_body.add_child(people)
 	var working := StrongholdRules.workers_assigned(state)
 	var idle := StrongholdRules.workers_free(state)
-	for i in mini(working, 12):
-		people.add_child(UiKit.icon(Tiles.WORKER, 18, "", Tiles.GOLD))
-	for i in mini(idle, 8):
-		people.add_child(UiKit.icon(Tiles.WORKER, 18, "", Color(Tiles.TEXT_DIM, 0.6)))
-	if working + idle > 20:
-		people.add_child(UiKit.label("+%d" % (working + idle - 20), UiKit.SMALL, Tiles.TEXT_DIM))
-	UiKit.tip(people, "%d working, %d idle. %s\n%s" % [working, idle, UiKit.TIPS.workers, UiKit.TIPS.builders])
-	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(12, 0)
-	people.add_child(gap)
+	UiKit.tip(people, UiKit.TIPS.builders)
+	# Workers show once something they can work in stands (RevealRules "workers").
+	if RevealRules.shown(state, "workers"):
+		for i in mini(working, 12):
+			people.add_child(UiKit.icon(Tiles.WORKER, 18, "", Tiles.GOLD))
+		for i in mini(idle, 8):
+			people.add_child(UiKit.icon(Tiles.WORKER, 18, "", Color(Tiles.TEXT_DIM, 0.6)))
+		if working + idle > 20:
+			people.add_child(UiKit.label("+%d" % (working + idle - 20), UiKit.SMALL, Tiles.TEXT_DIM))
+		UiKit.tip(people, "%d working, %d idle. %s\n%s" % [working, idle, UiKit.TIPS.workers, UiKit.TIPS.builders])
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(12, 0)
+		people.add_child(gap)
 	var busy := StrongholdRules.builders_busy(state)
 	for i in StrongholdRules.builders(state):
 		people.add_child(UiKit.icon(Tiles.BUILDER, 18, "", Tiles.GOLD if i < busy else Color(Tiles.TEXT_DIM, 0.6)))
@@ -244,6 +249,9 @@ func _overview() -> void:
 			_body.add_child(_construction(building_id))
 
 	# Defense: the walls' level, the rivals' mood, and the raid if one is coming. Click to open the walls.
+	# Out of sight while raids cannot happen yet (a camp is left alone).
+	if not RevealRules.shown(state, "raids"):
+		return
 	var defense := HBoxContainer.new()
 	defense.add_theme_constant_override("separation", 8)
 	_body.add_child(defense)
@@ -324,6 +332,9 @@ func _plot(plot: int) -> void:
 	for kind in StrongholdRules.PLOT_KINDS:
 		if StrongholdRules.BUILDINGS[kind].get("single", false) and state.buildings.values().any(
 				func(b: Dictionary) -> bool: return b.kind == kind):
+			continue
+		if not RevealRules.kind_seen(state, kind):
+			# Further off than the keep's next stage: it shows up as the stronghold grows.
 			continue
 		if StrongholdRules.keep_level(state) < StrongholdRules.keep_needed(kind, 1):
 			later.append(kind)

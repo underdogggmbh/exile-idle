@@ -29,6 +29,7 @@ var _coop: HBoxContainer
 var _volume: HSlider
 var _tab_buttons := {}
 var _badges := {}
+var _paste: Button
 
 
 func _ready() -> void:
@@ -71,10 +72,10 @@ func _ready() -> void:
 	_coop.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(_coop)
 	row.add_child(_make_keycap())
-	var paste := UiKit.button("Paste item", _on_paste)
-	paste.tooltip_text = "Copy an item in PoE2 with Ctrl+C, then click here. Does the same as %s." % ItemBridge.hotkey
-	paste.size_flags_vertical = SIZE_SHRINK_CENTER
-	row.add_child(paste)
+	_paste = UiKit.button("Paste item", _on_paste)
+	_paste.tooltip_text = "Copy an item in PoE2 with Ctrl+C, then click here. Does the same as %s." % ItemBridge.hotkey
+	_paste.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(_paste)
 
 	_mute = UiKit.quiet("", func() -> void:
 		Settings.set_muted(not Settings.muted)
@@ -226,10 +227,16 @@ func _refresh() -> void:
 		elif have >= cap:
 			line += "\n\nFull: nothing more fits until you spend some or upgrade the keep."
 		_set_counter(_counters[key], line, warn, float(have) / maxf(float(cap), 1.0))
+	# What a new game does not need yet stays out of sight (RevealRules): tabs, counters, Play together.
+	for key in RESOURCE_ORDER:
+		_counters[key].box.visible = RevealRules.shown(state, key)
+	_coop.visible = Net.status != "solo" or RevealRules.shown(state, "goals")
 	var counts := StatusStrip.tab_counts()
 	for tab in TABS:
+		var shown := RevealRules.tab_shown(state, tab)
+		_tab_buttons[tab].visible = shown
 		var slot: Dictionary = counts.get(tab, {})
-		_set_badge(tab, int(slot.get("count", 0)), bool(slot.get("bad", false)))
+		_set_badge(tab, int(slot.get("count", 0)), bool(slot.get("bad", false)), shown and not Settings.visited_tabs.has(tab))
 
 
 ## Puts a counter's tooltip, warning and storage bar in place. Only rebuilds the warning when it changed.
@@ -258,16 +265,36 @@ func _set_counter(counter: Dictionary, tip: String, warn: String, fill: float) -
 			UiKit.SMALL, "", Tiles.WARN))
 
 
-func _set_badge(tab: String, count: int, bad: bool) -> void:
-	var key := "%d|%s" % [count, bad]
+## fresh: the tab just appeared and this player has not opened it yet: it says "new".
+func _set_badge(tab: String, count: int, bad: bool, fresh: bool = false) -> void:
+	var key := "%d|%s|%s" % [count, bad, fresh]
 	if _badges.has(tab) and _badges[tab].get_meta("key", "") == key:
 		return
 	if _badges.has(tab):
 		_badges[tab].queue_free()
 		_badges.erase(tab)
-	if count <= 0 and not bad:
+	if count <= 0 and not bad and not fresh:
 		return
-	var badge := UiKit.badge(count, "bad" if bad else "gold")
+	var badge: Control
+	if count <= 0 and not bad:
+		badge = UiKit.panel(Tiles.GOLD, 0)
+		var word := UiKit.label("new", UiKit.SMALL, Tiles.PANEL)
+		word.add_theme_constant_override("line_spacing", -4)
+		badge.add_child(word)
+		(badge as PanelContainer).add_theme_stylebox_override("panel", _new_box())
+		badge.tooltip_text = "New: you have not opened this tab yet."
+		badge.mouse_filter = MOUSE_FILTER_PASS
+		badge.set_meta("key", key)
+		badge.set_anchors_preset(PRESET_TOP_RIGHT)
+		badge.offset_left = -30
+		badge.offset_right = 8
+		badge.offset_top = -8
+		badge.offset_bottom = 12
+		badge.grow_horizontal = GROW_DIRECTION_BEGIN
+		_tab_buttons[tab].add_child(badge)
+		_badges[tab] = badge
+		return
+	badge = UiKit.badge(count, "bad" if bad else "gold")
 	badge.set_meta("key", key)
 	badge.set_anchors_preset(PRESET_TOP_RIGHT)
 	badge.offset_left = -16
@@ -279,12 +306,20 @@ func _set_badge(tab: String, count: int, bad: bool) -> void:
 	_badges[tab] = badge
 
 
+static func _new_box() -> StyleBoxFlat:
+	var b := UiKit.box(Tiles.GOLD, 8, 0)
+	b.content_margin_left = 6
+	b.content_margin_right = 6
+	return b
+
+
 # --- Play together -------------------------------------------------------------
 
 ## The gamepad button: alone it is just the icon; hosting it shows who is here (or an hourglass while
 ## nobody is), joined it shows whose stronghold this is, and a red "!" while the host is gone.
 func _refresh_coop() -> void:
 	UiKit.clear(_coop)
+	_coop.visible = Net.status != "solo" or RevealRules.shown(Stronghold.state, "goals")
 	var parts: Array = [Tiles.COOP]
 	var tip := "Play together: host this stronghold for a friend on the LAN, or join theirs."
 	match Net.status:
@@ -359,6 +394,8 @@ func miss_keycap() -> void:
 
 func _refresh_helper() -> void:
 	var row: Control = _keycap.get_parent()
+	# Paste is the way in only while Ctrl+B cannot be: hidden while the helper works.
+	_paste.visible = not ItemBridge.last_error.is_empty()
 	if not ItemBridge.last_error.is_empty():
 		_key_light.texture = Tiles.texture(Tiles.WARNING)
 		_key_light.modulate = Color.WHITE

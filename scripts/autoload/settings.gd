@@ -29,6 +29,9 @@ var last_host_name := ""
 var intro_seen := false
 ## Warbands sent from this PC keep going after each win (the toggle on the war table's send bar).
 var keep_going := true
+## Explanation cards this player has seen (IntroCard), and tabs they have opened (a new tab says "new" until then).
+var seen_cards := {}
+var visited_tabs := {}
 ## "host" or "join" while this PC plays together: the game picks it up again after a restart (a crash, a
 ## pull of a new build), so the LAN session goes on by itself. "" after Stop hosting, Leave or Play alone.
 var coop_mode := ""
@@ -51,6 +54,10 @@ func _ready() -> void:
 		last_host_name = str(_file.get_value("coop", "last_host_name", ""))
 		intro_seen = bool(_file.get_value("ui", "intro_seen", false))
 		keep_going = bool(_file.get_value("ui", "keep_going", true))
+		for card_key in _file.get_value("ui", "seen_cards", []):
+			seen_cards[str(card_key)] = true
+		for tab in _file.get_value("ui", "visited_tabs", []):
+			visited_tabs[str(tab)] = true
 		coop_mode = str(_file.get_value("coop", "mode", ""))
 	_place_window.call_deferred()
 
@@ -97,6 +104,17 @@ func set_last_host(value: String, host_player: String = "") -> void:
 	if host_player != "":
 		last_host_name = host_player
 	save()
+
+
+func see_card(card_key: String) -> void:
+	seen_cards[card_key] = true
+	save()
+
+
+func visit_tab(tab: String) -> void:
+	if not visited_tabs.has(tab):
+		visited_tabs[tab] = true
+		save()
 
 
 func set_keep_going(value: bool) -> void:
@@ -148,6 +166,8 @@ func save() -> void:
 	_file.set_value("coop", "last_host_name", last_host_name)
 	_file.set_value("ui", "intro_seen", intro_seen)
 	_file.set_value("ui", "keep_going", keep_going)
+	_file.set_value("ui", "seen_cards", seen_cards.keys())
+	_file.set_value("ui", "visited_tabs", visited_tabs.keys())
 	_file.set_value("coop", "mode", coop_mode)
 	if _window_managed():
 		var window := get_window()

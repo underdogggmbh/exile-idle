@@ -53,6 +53,8 @@ var _guide_equip: Button
 var _armory_title: Label
 var _armory_for: HBoxContainer
 var _filter_buttons := {}
+## The filter buttons: out of sight while the armory is a handful of gear (RevealRules "stash").
+var _filters_row: HFlowContainer
 var _ticker := Timer.new()
 
 
@@ -153,6 +155,7 @@ func _build() -> void:
 	filters.add_theme_constant_override("h_separation", 4)
 	filters.add_theme_constant_override("v_separation", 4)
 	right.add_child(filters)
+	_filters_row = filters
 	var group := ButtonGroup.new()
 	for filter_name in FILTERS:
 		var b := UiKit.toggle("", group, func() -> void:
@@ -617,6 +620,8 @@ func _stat_sheet(stats: Dictionary, preview: Dictionary) -> Control:
 	grid.add_theme_constant_override("v_separation", 3)
 	col.add_child(grid)
 	var f: Dictionary = Stronghold.state.fighters.get(selected, {})
+	# The skill row appears with skills (RevealRules "skills": a library, or a fighter who knows one).
+	var skills_shown := RevealRules.shown(Stronghold.state, "skills")
 	if stats.skill_name != "":
 		var skill_tip: String = SkillRules.describe(f.get("skill", {})) if stats.skill_problem == "" else "Not working: " + stats.skill_problem.to_lower()
 		var skill_row := HBoxContainer.new()
@@ -628,7 +633,7 @@ func _stat_sheet(stats: Dictionary, preview: Dictionary) -> Control:
 		UiKit.tip(skill_label, skill_tip + "\n" + UiKit.TIPS.skill)
 		grid.add_child(skill_label)
 		grid.add_child(Control.new())
-	else:
+	elif skills_shown:
 		grid.add_child(UiKit.icon(Tiles.UNKNOWN, 16, "", Color(1, 1, 1, 0.4)))
 		grid.add_child(UiKit.tip(UiKit.label("no skill", UiKit.SMALL, Tiles.TEXT_DIM),
 			"Teach a skill at the library with a PoE2 skill gem.\n" + UiKit.TIPS.skill))
@@ -646,11 +651,15 @@ func _stat_sheet(stats: Dictionary, preview: Dictionary) -> Control:
 	if stats.block > 0 or preview.get("block", 0) > 0:
 		_stat(grid, "block", "%d%%" % stats.block, stats.block, preview.get("block", stats.block), "Block chance")
 
-	# Resists: element icon, number, and a bar that fills toward the cap.
+	# Resists: element icon, number, and a bar that fills toward the cap. They show once elemental enemies are
+	# near (RevealRules "elements"), or earlier when gear already gives some.
 	var res := GridContainer.new()
 	res.columns = 4
 	res.add_theme_constant_override("h_separation", 8)
 	col.add_child(res)
+	var any_resist := RESISTS.any(func(kind: String) -> bool:
+		return float(stats.resists_raw[kind]) != 0.0 or float(preview.get("resists_raw", stats.resists_raw)[kind]) != 0.0)
+	res.visible = any_resist or RevealRules.shown(Stronghold.state, "elements")
 	for kind in RESISTS:
 		var value: float = stats.resists_raw[kind]
 		var cell := VBoxContainer.new()
@@ -758,6 +767,10 @@ func _refresh_armory() -> void:
 	for filter_name in FILTERS:
 		var n: int = counts.get(filter_name, 0)
 		_filter_buttons[filter_name].text = "" if n == 0 else str(n)
+	# A few pieces of gear need no filters; the stash filter comes with the first stash item.
+	var stash_shown := RevealRules.shown(Stronghold.state, "stash")
+	_filter_buttons["Stash"].visible = stash_shown
+	_filters_row.visible = stash_shown or int(counts.get("Gear", 0)) >= 6 or _filter != "Gear"
 
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return _sort_key(a) > _sort_key(b))

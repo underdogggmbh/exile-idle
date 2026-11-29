@@ -197,6 +197,7 @@ const NAMED := {
 	"worker": WORKER, "builder": BUILDER, "loot": LOOT, "report": REPORT, "war_table": WAR_TABLE, "tavern": TAVERN,
 	"library": LIBRARY, "waystone": WAYSTONE, "flask": FLASK, "shield": SHIELD, "keep": KEEP, "ready": SWORD,
 	"person": PERSON, "coin": COIN, "unknown": UNKNOWN, "life": Vector2i(39, 10), "scout": Vector2i(37, 11),
+	"unlocks": UNLOCKS,
 }
 
 static var _atlas_cache := {}

@@ -29,6 +29,8 @@ func _process(_delta: float) -> bool:
 			_settings.intro_seen = false
 			_settings.player_name = ""
 			_settings.coop_mode = ""
+			_settings.seen_cards = {}
+			_settings.visited_tabs = {}
 			_hold._rng.seed = 9
 			_hold.pretend_saved = false
 			_hold.state = _hold.new_game()
@@ -62,10 +64,12 @@ func _process(_delta: float) -> bool:
 			_hold.take_club()
 		104:
 			_shot("o08_equip_the_club.png")
+			_got_it()
 			_hold.apply(_hold.state.news[0].action)
 			_main.go(GuideRules.current(_hold.state).link)
 		120:
 			_shot("o09_clear_the_wreck.png")
+			_got_it()
 			var first: String = _hold.state.fighters.keys()[0]
 			_hold.send_run("shore", [{"id": first, "row": "front"}])
 			_hold.advance(60.0)
@@ -84,9 +88,11 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Tavern"})
 		180:
 			_shot("o13_tavern_rebuilding.png")
+			_got_it()
 			_hold.advance(3.0 * 60.0)
 		194:
 			_shot("o14_first_faces.png")
+			_got_it()
 			_hold.hire(0)
 			_main.go(GuideRules.current(_hold.state).link)
 		210:
@@ -102,6 +108,7 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Stronghold", "building": ""})
 		242:
 			_shot("o17_goal_barracks.png")
+			_got_it()
 			_main.go({"tab": "Stronghold", "building": "barracks"})
 		256:
 			_shot("o18_fallen_barracks.png")
@@ -164,6 +171,14 @@ func _story() -> Node:
 			if child.get_script() != null and child.get_script().resource_path == STORY_SCRIPT and not child.is_queued_for_deletion():
 				return child
 	return null
+
+
+## The player reads the card on top and clicks Got it.
+func _got_it() -> void:
+	var slot: Node = _main.get("_card_slot")
+	if slot.get_child_count() > 0:
+		var card: Node = slot.get_child(0)
+		card.on_done.call(card.key)
 
 
 func _open_title() -> void:
