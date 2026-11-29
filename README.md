@@ -30,7 +30,9 @@ No hotkey? Ctrl+C an item in PoE2 and click **Paste item** in the game.
   Volume and mute sit in the top right.
 - The game remembers where its window was. On the very first start with two screens it opens on the one
   PoE2 is not on.
-- Keys **1** to **3** switch tabs. **F8** cycles a test speed (x30, x300) so raids, healing and the tavern can
+- The **Stronghold** tab is your base: click an empty plot to build a lumber camp, farm, quarry or infirmary,
+  click a building to upgrade it or move workers. The keep's level decides plots, builders and storage.
+- Keys **1** to **4** switch tabs. **F8** cycles a test speed (x30, x300) so raids, healing and the tavern can
   be tried quickly.
 
 The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.log`.
@@ -63,6 +65,7 @@ godot --headless --path . -s res://tests/test_item_parser.gd
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
 godot --headless --path . -s res://tests/test_war.gd           # also prints win chances per location
+godot --headless --path . -s res://tests/test_economy.gd       # 30 simulated hours, prints when each keep level lands
 ```
 
 Render screenshots of the main screens (needs a display, e.g. `xvfb-run` on Linux):

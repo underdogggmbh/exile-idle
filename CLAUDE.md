@@ -32,8 +32,12 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
 - Time: `Stronghold.state.clock` is game seconds. `Stronghold.advance(seconds)` runs income, wages, drilling,
   healing, raids, scouting, tavern and plunder recovery; `catch_up()` replays time the game was closed.
   Tests drive time with `advance()`; F8 in the game speeds it up.
-- `scripts/stronghold/stronghold_rules.gd`: stronghold numbers (being reworked in phase 3).
-  `guide_rules.gd`: the five first steps, then goals across the map, read from state.
+- `scripts/stronghold/stronghold_rules.gd`: buildings (`BUILDINGS`: levels, costs, minutes, keep needed),
+  storage, workers, production, and why something cannot be built (`build_problem`, `upgrade_problem`).
+  Actions in `Stronghold`: `build`, `upgrade_building`, `cancel_build`, `demolish`, `assign_workers`, `treat`,
+  `put_to_work`. `advance()` finishes constructions, runs production (fractions wait in `state.carry`) and
+  infirmary healing. Tune pacing with `tests/test_economy.gd` (a simulated player over 30 hours).
+  `guide_rules.gd`: the six first steps, then goals that mix raids and keep upgrades, read from state.
 - News: everything worth hearing about goes through `Stronghold._news(text, kind, link, action)` into
   `state.news`, never a passing toast. `link` says where clicking goes (`{"tab", "fighter", "location",
   "reports"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
@@ -41,6 +45,7 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   waits for the player (status strip chips and tab badges).
 - `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen) and
   `scripts/autoload/sfx.gd` (a few quiet sounds, mapped from news kinds, silent during catch-up).
+- Test and screenshot runs (`-s`) never load or save the real save file.
 - `scripts/ui/`: screens built in code (no big .tscn files). Main layout: top bar, status strip, screen,
   news bar. `UiKit` holds the Theme, text sizes (`SMALL` 14 is the minimum, `BODY` 16), button kinds
   (`primary` for the one main action, `quiet`, `danger`, `toggle`, `chip`), feedback (`pop`, `flash`, `pulse`)
@@ -54,6 +59,7 @@ Godot is not on PATH in cloud sessions; download the matching Linux build from t
 ```
 godot --headless --path . --import                                  # after new class_name scripts or assets
 tests/run_all.sh /path/to/godot                                     # every suite; fails on script errors too
+godot --headless --path . -s res://tests/test_economy.gd            # 30 simulated hours: when each keep level lands
 godot --headless --path . -s res://tests/test_item_parser.gd        # exit code = failed checks
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd

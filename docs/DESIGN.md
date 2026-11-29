@@ -58,8 +58,8 @@ Our game's progress follows PoE2 progress on purpose: better drops make stronger
 
 | Resource | Comes from | Used for |
 |---|---|---|
-| Gold | Pillage, market | Wages, hiring, construction, healing |
-| Provisions | Farm, pillage | Fighter upkeep, packing runs |
+| Gold | Pillage, the keep's income, market | Wages, hiring, construction |
+| Provisions | Farm, pillage, tavern kitchen | Fighters at home eat 1.5 per hour each, raids pack some |
 | Timber | Lumber camp, pillage | Construction |
 | Stone | Quarry, pillage | Construction, walls |
 | Iron | Salvaging PoE2 items, pillage | Repairs, forge, upgrades |
@@ -139,7 +139,7 @@ Every change already goes through `Stronghold.apply()`, so the host can own the 
 1. Fighters, armory, gear stats
 2. Tavern, barracks, war table, pillage runs, combat
    - Phase 2.5 (done): UX polish for the second screen from `docs/UX_REVIEW.md`
-3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary
+3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary (done)
 4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions
 5. Walls and raids, library, LAN co-op
 6. Dec 11: test with real 1.0 items, build the .exe
@@ -163,6 +163,16 @@ If something has to give, raids and the library go last.
   warband picked for you, Equip best, Gear and Stash, shared Theme with bigger text and readable contrast,
   30 fps cap, wide screens use the full width, window remembers its place and opens on the second screen,
   confirm before dismissing or selling a unique, save fallback and hourly backup, safer test runner.
+- Phase 3 (Nov 29): the Stronghold tab, a top-down map of the base whose walls grow with the keep (fence,
+  gate, stone walls, towers). Keep levels Camp, Outpost, Castle, Fortress set plots (4 to 10), builders (1 or 2),
+  storage (250 to 2000 of each resource) and income. Core buildings with upgrades: barracks (beds 6 to 12,
+  faster drilling), tavern (more faces, faster refresh, veterans), war table (2 to 4 warbands at once,
+  cheaper scouting). Plot buildings: lumber camp, farm, quarry (workers make resources) and the infirmary
+  (beds heal wounds faster, spare PoE2 flasks are medicine). Construction takes real minutes, can be
+  cancelled for a full refund, plot buildings can be torn down. Workers: 4 to start, settlers with each keep
+  upgrade, captives can be put to work. Fighters at home eat provisions; running out makes them hungry.
+  Pacing (simulated player, tests/test_economy.gd): Outpost in the first hour, Castle around hour 10,
+  Fortress around hour 18.
 
 ## Parked ideas
 
