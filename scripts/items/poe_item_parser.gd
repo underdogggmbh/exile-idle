@@ -16,6 +16,7 @@ static var _re_range: RegEx
 static var _re_level: RegEx
 static var _re_tier: RegEx
 static var _re_line_tag: RegEx
+static var _re_attribute_req: RegEx
 
 
 static func _ensure_regex() -> void:
@@ -27,6 +28,7 @@ static func _ensure_regex() -> void:
 	_re_range = RegEx.create_from_string("(-?\\d+(?:\\.\\d+)?)\\((-?\\d+(?:\\.\\d+)?)-(-?\\d+(?:\\.\\d+)?)\\)")
 	_re_level = RegEx.create_from_string("Level:? (\\d+)")
 	_re_tier = RegEx.create_from_string("\\(Tier (\\d+)\\)")
+	_re_attribute_req = RegEx.create_from_string("(\\d+)(?: \\(unmet\\))? (Str|Dex|Int)\\b")
 	_re_line_tag = RegEx.create_from_string("^(.*) \\((" + LINE_TAGS + ")\\)$")
 
 
@@ -58,6 +60,7 @@ static func parse(raw: String) -> Dictionary:
 		"base_type": "",
 		"item_level": 0,
 		"required_level": 0,
+		"requirements": {"str": 0, "dex": 0, "int": 0},
 		"stack_size": 1,
 		"max_stack": 1,
 		"tier": 0,
@@ -78,9 +81,9 @@ static func parse(raw: String) -> Dictionary:
 	item.advanced = text.contains("Modifier") and text.contains("{ ")
 
 	var seen_item_level := false
-	var in_requirements := false
 	for i in range(1, sections.size()):
 		var lines: Array = sections[i]
+		var in_requirements := false
 		var current_mod: Dictionary = {}
 		var plain_lines := PackedStringArray()
 
@@ -101,7 +104,8 @@ static func parse(raw: String) -> Dictionary:
 			if _parse_keyword_line(stripped, item, in_requirements):
 				if stripped.begins_with("Item Level:"):
 					seen_item_level = true
-				in_requirements = stripped == "Requirements:"
+				if stripped == "Requirements:":
+					in_requirements = true
 				continue
 
 			# Normal format and rune lines: "10% increased Attack Speed (rune)".
@@ -159,7 +163,14 @@ static func _parse_keyword_line(line: String, item: Dictionary, in_requirements:
 		var level_match := _re_level.search(line)
 		if level_match:
 			item.required_level = int(level_match.get_string(1))
+		for m in _re_attribute_req.search_all(line):
+			item.requirements[m.get_string(2).to_lower()] = int(m.get_string(1))
 		return true
+	if in_requirements:
+		for attribute in ["Str", "Dex", "Int"]:
+			if line.begins_with(attribute + ":"):
+				item.requirements[attribute.to_lower()] = int(line.trim_prefix(attribute + ":").strip_edges().split(" ")[0])
+				return true
 	if line.begins_with("Level:"):
 		var level := int(line.trim_prefix("Level:").strip_edges().split(" ")[0])
 		if in_requirements:

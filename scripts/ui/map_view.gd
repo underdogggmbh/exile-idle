@@ -6,8 +6,8 @@ extends Control
 signal building_clicked(id: String)
 
 const GRID := 15
-const SCALE := 3
-const CELL := Tiles.SIZE * SCALE
+## Pixels per tile. 48 fills a 720 px tall screen, 32 fits under the top bar.
+var CELL := Tiles.SIZE * 3
 const PLOT := 3
 const PLOT_ORIGINS := [Vector2i(2, 2), Vector2i(6, 2), Vector2i(10, 2), Vector2i(2, 6), Vector2i(6, 6), Vector2i(10, 6), Vector2i(2, 10), Vector2i(6, 10), Vector2i(10, 10)]
 ## Where structures appear inside a plot, in the order they get built.
@@ -176,6 +176,8 @@ func _tile(cell: Vector2i, tile: Vector2i, modulate: Color = Color.WHITE, offset
 
 
 func _on_item_arrived(event: Dictionary) -> void:
+	if not event.has("building"):
+		return
 	_flashes[event.building] = FLASH_SECONDS
 	var index := StrongholdRules.ORDER.find(event.building)
 	if index >= 0:

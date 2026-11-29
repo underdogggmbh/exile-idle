@@ -41,7 +41,48 @@ const UNKNOWN := Vector2i(37, 13)
 const COIN := Vector2i(41, 3)
 const SWORD := Vector2i(34, 7)
 
+const ARROW_UP := Vector2i(28, 21)
+
+## Icons for item classes, gear slots and fighter roles.
+const CLASS_ICONS := {
+	"One Hand Swords": Vector2i(34, 7), "Two Hand Swords": Vector2i(32, 8), "Daggers": Vector2i(34, 6),
+	"Claws": Vector2i(33, 6), "One Hand Maces": Vector2i(38, 7), "Two Hand Maces": Vector2i(37, 8),
+	"One Hand Axes": Vector2i(40, 7), "Two Hand Axes": Vector2i(41, 8), "Spears": Vector2i(32, 3),
+	"Flails": Vector2i(38, 8), "Quarterstaves": Vector2i(32, 2), "Staves": Vector2i(34, 4),
+	"Wands": Vector2i(33, 5), "Sceptres": Vector2i(35, 4), "Bows": Vector2i(38, 6), "Crossbows": Vector2i(38, 5),
+	"Talismans": Vector2i(36, 4), "Quivers": Vector2i(40, 5), "Shields": Vector2i(39, 3), "Bucklers": Vector2i(37, 2),
+	"Foci": Vector2i(47, 0), "Helmets": Vector2i(34, 0), "Body Armours": Vector2i(32, 1), "Gloves": Vector2i(41, 1),
+	"Boots": Vector2i(39, 1), "Amulets": Vector2i(45, 7), "Rings": Vector2i(45, 6), "Belts": Vector2i(45, 3),
+	"Life Flasks": Vector2i(40, 11), "Mana Flasks": Vector2i(42, 11), "Charms": Vector2i(33, 14),
+	"Jewels": Vector2i(34, 10), "Waystones": Vector2i(46, 5),
+}
+const CATEGORY_ICONS := {"gem": Vector2i(33, 10), "currency": Vector2i(41, 3), "waystone": Vector2i(46, 5), "other": Vector2i(37, 13)}
+const SLOT_ICONS := {
+	"weapon": Vector2i(34, 7), "offhand": Vector2i(39, 3), "helmet": Vector2i(34, 0), "body": Vector2i(32, 1),
+	"gloves": Vector2i(41, 1), "boots": Vector2i(39, 1), "amulet": Vector2i(45, 7), "ring1": Vector2i(45, 6),
+	"ring2": Vector2i(45, 6), "belt": Vector2i(45, 3), "flask1": Vector2i(40, 11), "flask2": Vector2i(40, 11),
+}
+const ROLE_ICONS := {"melee": Vector2i(34, 7), "ranged": Vector2i(38, 6), "caster": Vector2i(33, 5)}
+
+const RARITY_COLORS := {
+	"Normal": Color8(200, 200, 200), "Magic": Color8(136, 136, 255), "Rare": Color8(255, 255, 119),
+	"Unique": Color8(220, 130, 60), "Gem": Color8(27, 162, 155), "Currency": Color8(190, 175, 140),
+}
+const DAMAGE_COLORS := {
+	"physical": Color8(210, 205, 195), "fire": Color8(255, 112, 67), "cold": Color8(100, 181, 246),
+	"lightning": Color8(255, 213, 79), "chaos": Color8(186, 104, 200),
+}
+const GOOD := Color8(120, 220, 120)
+const BAD := Color8(240, 110, 100)
+const WARN := Color8(255, 170, 80)
+
 static var _atlas_cache := {}
+
+
+static func item_icon(item: Dictionary) -> Vector2i:
+	if CLASS_ICONS.has(item.get("item_class", "")):
+		return CLASS_ICONS[item.item_class]
+	return CATEGORY_ICONS.get(ItemStats.category(item), CATEGORY_ICONS.other)
 
 
 static func region(cell: Vector2i) -> Rect2:

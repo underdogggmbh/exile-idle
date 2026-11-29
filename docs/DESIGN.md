@@ -2,105 +2,144 @@
 
 ## The pitch
 
-A cozy co-op side game for two friends playing Path of Exile 2 at a LAN party.
-Together you build one shared stronghold over the launch weekend, and everything you find in PoE2
-is what it's made of. Inspired by the 1.0 league, Conquerors of Wraeclast: armies, fortresses, sieges.
+A mercenary company in a stronghold, fed by the loot you find in Path of Exile 2.
+Think Battle Brothers with an RTS-style base. You recruit fighters, equip them with your real PoE2 drops
+(the real stats matter), and send warbands on pillage runs while you play PoE2 on the main screen.
+Two friends at a LAN party share one stronghold and one company.
+
+Inspired by the PoE2 1.0 league, Conquerors of Wraeclast: armies, fortresses, sieges, commanders on missions.
 
 ## Ground rules
 
-- **Two players, side by side, one shared stronghold.** Pure co-op. No race, no deaths, no competition.
-- **One key is the only link to PoE2.** Hover an item in PoE2, press Ctrl+B, and it lands in the stronghold.
-  Nothing else in the game asks for your attention or time.
-- **Glanceable.** Nothing needs a click to keep going. Check in during a loading screen or in town.
-- **Not a second PoE.** No combat to manage, no build, no crafting. It's a builder, and PoE2 is where the bricks come from.
-- **Paced for one weekend.** Camp on Saturday, fortress by Sunday, finale on Sunday evening.
+- **One key is the only link to PoE2.** Hover an item in PoE2, press Ctrl+B, and it lands in the armory.
+- **You never control a fight.** You gear, plan, build and decide. Fights resolve on their own from the real stats.
+- **Glanceable.** A check-in takes about 30 seconds: collect finished runs, resend warbands, equip a flagged upgrade.
+  Bigger decisions wait until you have a few minutes in town.
+- **Wounds, not deaths.** Fighters who lose get wounded and heal over time. Nobody dies.
+- **Every building has its own loop**, mechanics and purpose.
 
-## Target date
+## Target
 
-LAN party on the weekend of **Dec 12 to 13, 2026**. PoE2 1.0 launches Dec 11 (PST).
+LAN party **Saturday Dec 12 to Monday Dec 14, 2026**, about 30 hours of play. PoE2 1.0 launches Dec 11 (PST).
+Build deadline: Dec 11.
 
-## How an item gets in
+## Pacing that follows PoE2
 
-1. Hover any item in PoE2 and press **Ctrl+B** (rebindable).
-2. A small helper that starts with our game presses Ctrl+C for you, reads the item text, and restores your clipboard.
-   It only reacts while PoE2 is the active window. Same approach PoE2 trade tools use: one action per key press.
-3. The item appears in the **arrivals feed** on both screens, with who sent it, and goes straight into its building.
-
-PoE2 should run in windowed fullscreen so the second screen stays usable.
-
-## What items do
-
-Every item goes in automatically and does something. You can **sell** any item later for gold,
-which removes its bonus.
-
-| You send | It goes to | What it does |
+| PoE2 phase | What drops | What our game is about |
 |---|---|---|
-| Weapons | Armory | Arms soldiers (army strength) |
-| Armour | Barracks | Equips guards (defense) |
-| Rings, amulets, belts | Treasury | Gold income |
-| Flasks, charms | Alchemist | Speeds up production |
-| Gems | War room | Unlocks new building types and upgrades |
-| Currency | Bank | Spent directly on upgrades |
-| Waystones | War table | Fuel for commander missions |
-| Uniques | Trophy hall | A plaque with name, finder and time, plus a big bonus |
-| Anything else | Market | Sold for gold |
+| Campaign, about 10 hours (Saturday) | Lots of low level gear, flasks, gems, little currency | Gear swaps nearly every check-in, cheap recruits, close targets, building the economy. The forge mostly salvages and repairs. |
+| Maps (Sunday, Monday) | Fewer upgrades, more currency, waystones | Crafting with your orbs at the forge, waystone expeditions, rival castles, the final siege Monday night |
 
-Value comes from rarity and item level. Some mods add flavor, for example fire resistance makes the forge work faster.
+Our game's progress follows PoE2 progress on purpose: better drops make stronger fighters.
 
-**Unlocks.** Buildings appear as the right items come in: the first unique opens the trophy hall,
-the first waystone opens the war table, 10 weapons upgrade the armory, and so on.
-Every drop pushes something forward.
+## Core loop
 
-## The stronghold
+1. Recruit fighters at the tavern.
+2. Equip them in the armory with PoE2 items.
+3. Send warbands on pillage runs from the war table.
+4. They return with gold, timber, stone, iron, provisions, captives, XP and wounds.
+5. Resources build and upgrade the stronghold. Captives become workers or cheap recruits.
+6. A stronger stronghold makes a stronger company.
 
-- A small top down map built from Kenney tiles. Buildings sit on plots and grow visibly when upgraded.
-- **Gold** builds new plots, upgrades buildings and hires commanders.
-- **Commanders** go on timed missions (15 to 60 minutes) using waystones, and come back with gold and materials.
-- **Stages:** Camp, Outpost, Keep, Fortress. Each stage expands the map and changes the look.
+## Resources
 
-## The weekend arc
+| Resource | Comes from | Used for |
+|---|---|---|
+| Gold | Pillage, market | Wages, hiring, construction, healing |
+| Provisions | Farm, pillage | Fighter upkeep, packing runs |
+| Timber | Lumber camp, pillage | Construction |
+| Stone | Quarry, pillage | Construction, walls |
+| Iron | Salvaging PoE2 items, pillage | Repairs, forge, upgrades |
+| Renown | Victories, trophies | Better recruits, unlocks |
 
-- **Saturday:** camp to outpost. Learn what items do, first unlocks, first commanders.
-- **Sunday:** keep to fortress.
-- **Sunday evening finale:** your army marches on a rival castle. The siege plays out on screen,
-  and its strength comes from everything you sent all weekend.
-- **Recap screen:** items sent by each of you, best drops, every unique found. A keepsake of launch weekend.
+## Fighters
 
-## Multiplayer
+- **Background:** sets starting attributes, life, wage and likely traits.
+  Examples: Farmhand (cheap, strong), Poacher (Dex, bows), Hedge Knight (Str, expensive), Witch (Int, spells),
+  Deserter (balanced, low morale), Brawler (Str and Dex), Monk (Int and Dex), Sellsword (good, pricey).
+- **Attributes:** Str gives life, Dex gives evasion and attack speed, Int gives energy shield and spell damage.
+- **Traits:** small, clear effects. Tough (+life), Quick (faster attacks), Hawkeye (crit), Iron Jaw (shorter wounds),
+  Greedy (higher wage), Fragile (less life) and so on.
+- **Gear slots like PoE:** weapon, off hand, helmet, body, gloves, boots, amulet, two rings, belt, two flasks.
+  Two-handed weapons block the off hand, quivers need a bow.
+- **Requirements apply** (scaled down so fighters can use what drops): a high Dex bow needs a nimble fighter.
+- **Item stats are fighter stats:** life, mana, energy shield, armour, evasion, block, resistances, damage by type,
+  attack and cast speed, crit, life on hit and on kill.
+- **Role follows the weapon:** melee, ranged or caster. Formation: front line takes hits, back line shoots and casts.
+- **Levels and perks:** XP from runs and drilling, a perk choice per level.
+- **Upkeep:** wages (gold) and food (provisions). Unpaid fighters lose morale; very unhappy ones desert.
+- **Wounds:** for example "broken arm: 20% slower attacks for 2 hours". Healed in the infirmary.
 
-- One PC hosts, the other joins automatically over the LAN. No server, no IP typing.
-- The host holds the shared stronghold and its save file. Both screens show the same state live.
-- Both players send items and both can build. Everything is shared.
-- Best setup: the same PC hosts all weekend. Hosting triggers a Windows firewall prompt the first time.
+## Pillage runs
 
-## Tech
+- **World map:** villages, caravans, bandit camps, ruins and rival castles across 3 regions.
+- **Scouting** shows enemy damage types, armour, evasion, resistances and numbers before you commit.
+- **A warband** is 3 to 8 fighters in formation, plus provisions for the trip.
+- **Runs take 15 to 90 real minutes.** The fight resolves round by round from the real stats,
+  with a battle report afterwards ("Lightning hit hard, your resists were 12%").
+- **Loot:** gold, resources, captives. Pillaged places recover slowly, so the company pushes further out.
+- **Rivals strike back** when you hit them hard (see walls).
+- **Waystones** (maps phase) open expeditions to far lands. Tier sets difficulty, mods carry over:
+  pack size means more loot, "monsters deal extra fire damage" means exactly that.
 
-- Godot 4.7, GL Compatibility renderer, 2D pixel art.
-- Multiplayer: Godot high level multiplayer over ENet, LAN discovery via UDP broadcast.
-- Hotkey helper: a tiny Windows program next to the game. It registers the global hotkey, sends Ctrl+C to PoE2,
-  reads the clipboard, restores it, and sends the item text to the game on localhost. The game starts it automatically.
-- Item reader: parses PoE2's copied item text (item class, rarity, name, base, item level, mods).
-  Built against real copied items and checked again on launch day, since 1.0 may change the format.
+## Buildings
 
-## Build plan
+Construction and upgrades take real time (5 to 60 minutes). You choose what to build on each plot;
+the keep decides how many plots exist. Production buildings can be built more than once.
 
-| Dates | Milestone |
+| Building | Purpose | Loop |
+|---|---|---|
+| Keep | Stronghold level, plots, stage (camp, outpost, keep, fortress) | Upgrade with gold, timber, stone to unlock plots and buildings |
+| Tavern | Recruiting | Candidate pool refreshes every hour; renown brings veterans; captives show up as cheap hires |
+| Barracks | Beds, wages, training | Idle fighters drill Str, Dex or Int for XP; morale depends on pay and food |
+| Armory | Every PoE2 item lands here | Equip, compare, flagged upgrades; gear wears down on runs |
+| Forge | Salvage, repair, craft | Junk to iron, repair wear, use PoE2 orbs (Transmute to Vaal) on stored gear; upgrades unlock orbs |
+| War Table | World map and runs | Scout, plan warbands and formations, send, collect; upgrades add parallel warbands and reach; waystone expeditions |
+| Infirmary | Wounds | Beds heal over time; PoE2 flasks become medicine that speeds it up |
+| Farm | Provisions | Workers make food; runs and upkeep eat it |
+| Lumber Camp | Timber | Workers make timber |
+| Quarry | Stone | Workers make stone |
+| Market | Trade | Sell spare items and resources, buy what you lack; prices shift every hour |
+| Trophy Hall | Bonuses and renown | Uniques and banners of conquered castles give stronghold-wide bonuses |
+| Walls and Watchtower | Defense | Rivals counterattack; the watchtower warns, walls and fighters left home defend |
+| Library | Skills | Skill gems become skills fighters learn; supports modify them; uncut gems level them |
+
+## How PoE2 items are used
+
+| Item | Use |
 |---|---|
-| Nov 30 to Dec 2 | Hotkey helper, item reader, item shows up in the game (done Nov 29) |
-| Dec 3 to 5 | Stronghold core: map, buildings, item rules, gold, selling, save (done Nov 29) |
-| Dec 6 to 8 | LAN co-op: host and join, shared state, arrivals feed |
-| Dec 9 | Commanders, missions, unlocks, stronghold stages |
-| Dec 10 | Siege finale and weekend recap |
-| Dec 11 | PoE2 1.0 launch: test with real 1.0 items, fix the reader, build the .exe |
-| Dec 12 to 13 | LAN party |
+| Weapons, armour, jewellery, quivers, shields | Fighter gear, with the real stats |
+| Flasks, charms | Fighter flask slots, or medicine in the infirmary |
+| Skill and support gems | Skills in the library |
+| Currency | Crafting orbs at the forge; also sellable at the market |
+| Waystones | Expeditions from the war table |
+| Uniques | Gear with their effects, or trophies |
+| Anything unwanted | Salvage for iron, or sell |
 
-## Kenney packs in assets/_incoming
+## Multiplayer (last)
 
-1-Bit Pack, Game Icons, Generic Items, Impact Sounds, Micro Roguelike, Particle Pack, RPG Audio,
-Tiny Dungeon, UI Pack RPG Expansion.
+One PC hosts, the other joins over the LAN. One shared stronghold, one company, both send items and both play.
+Every change already goes through `Stronghold.apply()`, so the host can own the state.
 
-## Parked ideas (after the LAN)
+## Build order
 
-- Tavern for exiles: items become decor and menu, visiting heroes tell stories.
-- Trading company: items become caravan cargo.
-- Official PoE API for character data (needs GGG approval).
+1. Fighters, armory, gear stats
+2. Tavern, barracks, war table, pillage runs, combat
+3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary
+4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions
+5. Walls and raids, library, LAN co-op
+6. Dec 11: test with real 1.0 items, build the .exe
+
+If something has to give, raids and the library go last.
+
+## Already built
+
+- Ctrl+B helper and item reader (Nov 29)
+- First stronghold map and economy (Nov 29), being reworked into the design above
+- Phase 1 (Nov 29): fighters with backgrounds and traits, PoE gear slots, item mods turned into stats
+  (local and global rules), attribute requirements, power score, armory with compare and equip
+
+## Parked ideas
+
+- Fighters dying (wounds only for now)
+- Official PoE API for character data (needs GGG approval)

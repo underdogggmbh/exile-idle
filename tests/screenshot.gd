@@ -1,12 +1,13 @@
 extends SceneTree
-## Renders the main screen with the sample items at three stages and saves PNGs.
+## Renders the main screens with the sample items and saves PNGs.
 ## Needs a display: xvfb-run godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
-## Never saves the stronghold, so a real save file is left alone.
+## Never saves the game, so a real save file is left alone.
 
 var _frame := 0
 var _out := "user://"
 var _hold: Node
 var _bridge: Node
+var _main: Node
 
 
 func _initialize() -> void:
@@ -17,37 +18,51 @@ func _initialize() -> void:
 	_bridge = root.get_node("ItemBridge")
 	_hold.set_process(false)
 	_hold.state = _hold.new_state()
-	root.add_child(load("res://scenes/main.tscn").instantiate())
+	_main = load("res://scenes/main.tscn").instantiate()
+	root.add_child(_main)
 
 
 func _process(_delta: float) -> bool:
 	_frame += 1
-	var texts := PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt"))
 	match _frame:
 		5:
-			for i in [10, 4, 1, 2]:
-				_bridge.submit_text(texts[i])
-		40:
-			_shot("1_camp.png")
-		42:
-			for text in texts:
+			for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
 				_bridge.submit_text(text)
-			for id in StrongholdRules.ORDER:
-				_hold.state.buildings[id].level = {"treasury": 6, "bank": 5, "armory": 4, "trophy_hall": 3, "war_table": 2, "alchemist": 2, "war_room": 1}.get(id, _hold.state.buildings[id].level)
-			_hold.state.gold = 5432.0
-			_hold.changed.emit()
-		80:
-			_shot("2_keep.png")
-		82:
-			for id in StrongholdRules.ORDER:
-				_hold.state.buildings[id].level = 10 if id != "market" else 6
-			_hold.state.buildings.barracks.level = 7
-			_hold.state.gold = 182400.0
-			_hold.changed.emit()
-		120:
-			_shot("3_fortress.png")
+		10:
+			var poacher := _fighter("poacher")
+			_hold.state.fighters[poacher].attributes.str = 30
+			_hold.equip(poacher, _item("Dragon Core"), "weapon")
+			_hold.equip(poacher, _item("Mind Gyre"), "ring1")
+			_hold.equip(_fighter("witch"), _item("The Wicked Quill"), "weapon")
+			_hold.equip(_fighter("witch"), _item("Vengeance Charm"), "amulet")
+			_hold.equip(_fighter("witch"), _item("Greater Life Flask"), "flask1")
+			_main._company.select_fighter(poacher)
+		40:
+			_shot("1_company.png")
+		42:
+			_main._company.select_fighter(_fighter("farmhand"))
+		70:
+			_shot("2_farmhand.png")
+		72:
+			_main._top.select("Stronghold")
+		100:
+			_shot("3_stronghold.png")
 			return true
 	return false
+
+
+func _fighter(background: String) -> String:
+	for fighter_id in _hold.state.fighters:
+		if _hold.state.fighters[fighter_id].background == background:
+			return fighter_id
+	return ""
+
+
+func _item(item_name: String) -> String:
+	for item in _hold.state.armory.values():
+		if item.name == item_name:
+			return item.id
+	return ""
 
 
 func _shot(file: String) -> void:

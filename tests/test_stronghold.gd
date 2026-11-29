@@ -1,6 +1,6 @@
 extends SceneTree
 ## Run: godot --headless --path . -s res://tests/test_stronghold.gd
-## Feeds the sample items into a fresh stronghold and checks unlocks, gold, upgrades, selling,
+## Feeds the sample items into a fresh game and checks the armory, equipping, selling,
 ## duplicates and the save round trip. Exits with the number of failed checks.
 
 var failures := 0
@@ -10,78 +10,100 @@ func _init() -> void:
 	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
 	hold.state = hold.new_state()
 	var items := _sample_items()
+	var by_name := {}
+	for item in items:
+		by_name[item.name] = item
 
-	check("starts as camp", StrongholdRules.stage_index(hold.state), 0)
-	check("starting gold", hold.state.gold, 20.0)
+	check("starts with three fighters", hold.state.fighters.size(), 3)
+	check("starting gold", hold.state.gold, Stronghold.STARTING_GOLD)
+	check("armory starts empty", hold.state.armory.size(), 0)
 
-	var ring: Dictionary = items.filter(func(i: Dictionary) -> bool: return i.name == "Mind Gyre")[0]
-	var result: Dictionary = hold.add_item(ring, "Dani")
+	var result: Dictionary = hold.add_item(by_name["Mind Gyre"], "Dani")
 	check("ring accepted", result.ok, true)
-	check("ring unlocks treasury", result.event.unlocked, true)
-	check("treasury level 1", hold.state.buildings.treasury.level, 1)
-	check("ring gold on arrival", result.event.gold, ring.value)
-	check("ring stored", hold.state.buildings.treasury.items.size(), 1)
-	check("treasury income", StrongholdRules.building_income(hold.state, "treasury"), ring.value * 0.10)
+	check("ring is in the armory", hold.state.armory.size(), 1)
+	check("ring is an upgrade for someone", result.event.upgrade.is_empty(), false)
+	check("same ring again is a duplicate", hold.add_item(by_name["Mind Gyre"], "Tom").ok, false)
 
-	check("same ring again is a duplicate", hold.add_item(ring, "Tom").get("reason", ""), "duplicate")
-	check("still one ring", hold.state.buildings.treasury.items.size(), 1)
-
-	var exalt: Dictionary = items.filter(func(i: Dictionary) -> bool: return i.name == "Exalted Orb")[0]
-	result = hold.add_item(exalt, "Tom")
-	check("exalt goes to bank", result.event.building, "bank")
-	check("bank pays triple", result.event.gold, exalt.value * 3)
-	check("double press ignored", hold.add_item(exalt, "Tom").get("reason", ""), "double press")
+	var exalt_result: Dictionary = hold.add_item(by_name["Exalted Orb"], "Tom")
+	check("exalt accepted", exalt_result.ok, true)
+	check("exalt is not gear", exalt_result.event.upgrade, {})
+	check("double press ignored", hold.add_item(by_name["Exalted Orb"], "Tom").get("reason", ""), "double press")
 
 	for item in items:
 		hold.add_item(item, "Dani")
-	for id in ["armory", "barracks", "war_table", "treasury", "trophy_hall", "bank", "alchemist", "war_room"]:
-		if id == "barracks":
-			continue
-		check("%s unlocked by samples" % id, hold.state.buildings[id].level, 1)
-	check("barracks still locked (no armour in samples)", hold.state.buildings.barracks.level, 0)
-	check("trophy multiplier from one unique", StrongholdRules.trophy_multiplier(hold.state), 1.05)
-	# 1 ring + 13 samples, minus the duplicate ring and the exalt Tom sent seconds before.
-	check("items counted by player", hold.state.stats.by_player.Dani, 12)
+	check("all samples in the armory (ring and exalt once)", hold.state.armory.size(), 13)
 
-	hold.state.gold = 100000.0
-	var cost := StrongholdRules.upgrade_cost(hold.state, "treasury")
-	result = hold.upgrade("treasury")
-	check("upgrade works", result.ok, true)
-	check("upgrade costs gold", hold.state.gold, 100000.0 - cost)
-	check("upgrade cost grows", StrongholdRules.upgrade_cost(hold.state, "treasury") > cost, true)
-	check("locked building cannot upgrade", hold.upgrade("barracks").ok, false)
+	var ring_id: String = result.event.item_id
+	var target: String = result.event.upgrade.fighter
+	var before: int = hold.stats_of(target).power
+	var equipped: Dictionary = hold.equip(target, ring_id)
+	check("equip works", equipped.ok, true)
+	check("ring went into a ring slot", equipped.slot in ["ring1", "ring2"], true)
+	check("ring is worn", hold.worn_by(ring_id), target)
+	check("ring made them stronger", hold.stats_of(target).power > before, true)
+	check("worn ring can't be sold", hold.sell(ring_id).ok, false)
 
-	for i in 12:
-		for id in StrongholdRules.ORDER:
-			hold.upgrade(id)
-	check("max level respected", hold.state.buildings.treasury.level, StrongholdRules.MAX_LEVEL)
-	check("enough levels for fortress", StrongholdRules.stage_index(hold.state), 3)
+	var other: String = ""
+	for fighter_id in hold.state.fighters:
+		if fighter_id != target:
+			other = fighter_id
+			break
+	hold.equip(other, ring_id, "ring1")
+	check("ring moves to the other fighter", hold.worn_by(ring_id), other)
+	check("first fighter lost it", ring_id in hold.state.fighters[target].equipment.values(), false)
 
-	var ring_id: String = hold.state.buildings.treasury.items[0]
+	check("unequip works", hold.unequip(other, "ring1").ok, true)
+	check("ring back in the armory", hold.worn_by(ring_id), "")
 	var gold_before: float = hold.state.gold
-	result = hold.sell(ring_id)
-	check("sell works", result.ok, true)
-	check("sell pays", hold.state.gold, gold_before + StrongholdRules.sell_price({"value": ring.value}))
-	check("sold item removed", hold.state.items.has(ring_id), false)
+	check("sell works", hold.sell(ring_id).ok, true)
+	check("sell pays", hold.state.gold > gold_before, true)
+	check("sold ring is gone", hold.state.armory.has(ring_id), false)
+
+	var crossbow_id := _id_of(hold, "Dragon Core")
+	var witch := _fighter_with_background(hold, "witch")
+	var problem: Dictionary = hold.equip(witch, crossbow_id, "weapon")
+	check("witch is too weak for the crossbow", problem.ok, false)
+
+	var bow_id := _id_of(hold, "Honed Rider Bow of Ease")
+	var quiver_id := _id_of(hold, "Gleaming Two-Point Quiver")
+	var poacher := _fighter_with_background(hold, "poacher")
+	hold.state.fighters[poacher].attributes = {"str": 40, "dex": 60, "int": 10}
+	check("poacher takes the bow", hold.equip(poacher, bow_id, "weapon").ok, true)
+	check("and the quiver", hold.equip(poacher, quiver_id, "offhand").ok, true)
+	check("crossbow replaces bow and drops the quiver", hold.equip(poacher, crossbow_id, "weapon").ok, true)
+	check("quiver came off", hold.state.fighters[poacher].equipment.offhand, "")
 
 	var round_trip: Dictionary = hold._normalize(JSON.parse_string(JSON.stringify(hold.state)))
-	check("save keeps levels as ints", typeof(round_trip.buildings.armory.level), TYPE_INT)
-	check("save keeps item ids", round_trip.buildings.bank.items, hold.state.buildings.bank.items)
-	check("save keeps income", StrongholdRules.gold_per_minute(round_trip), StrongholdRules.gold_per_minute(hold.state))
+	check("save keeps the armory", round_trip.armory.size(), hold.state.armory.size())
+	check("save keeps worn gear", round_trip.fighters[poacher].equipment.weapon, crossbow_id)
+	check("save keeps levels as ints", typeof(round_trip.fighters[poacher].level), TYPE_INT)
+	check("re-read item keeps its id", round_trip.armory[crossbow_id].id, crossbow_id)
+	check("re-read item keeps its stats", FighterStats.compute(round_trip.fighters[poacher], round_trip.armory).power,
+		hold.stats_of(poacher).power)
 
-	print("Gold per minute with every sample at max level: %.1f" % StrongholdRules.gold_per_minute(hold.state))
 	hold.free()
 	print("\n%s: %d failed checks" % ["FAIL" if failures else "OK", failures])
 	quit(failures)
 
 
+func _id_of(hold: Node, item_name: String) -> String:
+	for item in hold.state.armory.values():
+		if item.name == item_name:
+			return item.id
+	return ""
+
+
+func _fighter_with_background(hold: Node, background: String) -> String:
+	for fighter_id in hold.state.fighters:
+		if hold.state.fighters[fighter_id].background == background:
+			return fighter_id
+	return ""
+
+
 func _sample_items() -> Array:
 	var items := []
 	for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
-		var item := PoeItemParser.parse(text)
-		item["building"] = ItemRules.building_for(item)
-		item["value"] = ItemRules.value_of(item)
-		items.append(item)
+		items.append(PoeItemParser.parse(text))
 	return items
 
 
