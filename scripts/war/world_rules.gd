@@ -82,25 +82,25 @@ const LOCATIONS := {
 		"text": "The rival lord of the Borderlands. Take it to open the road east."},
 
 	# The Ashen Marches
-	"cinder_mill": {"name": "Cinder Mill", "kind": "farm", "tier": 6, "travel": 14, "cell": Vector2i(3, 9), "region": "marches",
+	"cinder_mill": {"name": "Cinder Mill", "kind": "farm", "tier": 7, "travel": 14, "cell": Vector2i(3, 9), "region": "marches",
 		"enemies": [["militia", 3], ["ash_hound", 2], ["cultist", 1]], "loot": {"gold": 140, "provisions": 60}, "captive": 0.4,
 		"text": "A mill that still grinds, guarded by hounds that never cool down."},
-	"ash_road": {"name": "The Ash Road", "kind": "caravan", "tier": 7, "travel": 16, "cell": Vector2i(5, 3), "region": "marches",
+	"ash_road": {"name": "The Ash Road", "kind": "caravan", "tier": 8, "travel": 16, "cell": Vector2i(5, 3), "region": "marches",
 		"enemies": [["bandit", 3], ["archer", 2], ["cinder_imp", 1]], "loot": {"gold": 200, "iron": 25}, "captive": 0.2,
 		"text": "Caravans still risk the road. So do the bandits."},
-	"charnel_pits": {"name": "Charnel Pits", "kind": "ruins", "tier": 7, "travel": 18, "cell": Vector2i(8, 10), "region": "marches",
+	"charnel_pits": {"name": "Charnel Pits", "kind": "ruins", "tier": 8, "travel": 18, "cell": Vector2i(8, 10), "region": "marches",
 		"enemies": [["skeleton", 3], ["ghoul", 2], ["cultist", 1]], "loot": {"gold": 80, "stone": 60, "iron": 30}, "captive": 0.0,
 		"text": "Ghouls hit with chaos. Chaos resistance helps a lot here."},
-	"smokewood": {"name": "Smokewood", "kind": "forest", "tier": 8, "travel": 20, "cell": Vector2i(9, 5), "region": "marches",
+	"smokewood": {"name": "Smokewood", "kind": "forest", "tier": 9, "travel": 20, "cell": Vector2i(9, 5), "region": "marches",
 		"enemies": [["ash_hound", 4], ["cinder_imp", 2]], "loot": {"timber": 90, "provisions": 40}, "captive": 0.0,
 		"text": "A forest that smoulders but never burns down. Lots of fire."},
-	"ember_village": {"name": "Ember Village", "kind": "village", "tier": 8, "travel": 22, "cell": Vector2i(11, 9), "region": "marches",
+	"ember_village": {"name": "Ember Village", "kind": "village", "tier": 9, "travel": 22, "cell": Vector2i(11, 9), "region": "marches",
 		"enemies": [["militia", 3], ["hedge_mage", 2], ["cinder_imp", 1]], "loot": {"gold": 220, "timber": 30, "provisions": 50},
 		"captive": 0.6, "text": "Fire mages teach the villagers. Bring fire resistance."},
-	"obsidian_quarry": {"name": "Obsidian Quarry", "kind": "mine", "tier": 9, "travel": 24, "cell": Vector2i(12, 3), "region": "marches",
+	"obsidian_quarry": {"name": "Obsidian Quarry", "kind": "mine", "tier": 10, "travel": 24, "cell": Vector2i(12, 3), "region": "marches",
 		"enemies": [["golem", 2], ["ghoul", 2], ["archer", 2]], "loot": {"gold": 100, "stone": 90, "iron": 50}, "captive": 0.3,
 		"text": "Stone golems with thick armour. Elemental damage gets through."},
-	"blackfort": {"name": "Blackfort", "kind": "castle", "tier": 10, "travel": 24, "cell": Vector2i(8, 1), "region": "marches",
+	"blackfort": {"name": "Blackfort", "kind": "castle", "tier": 11, "travel": 24, "cell": Vector2i(8, 1), "region": "marches",
 		"requires": "obsidian_quarry",
 		"enemies": [["knight", 2], ["golem", 1], ["drake", 1], ["cinder_imp", 2], ["ash_lord", 1]],
 		"loot": {"gold": 600, "iron": 80, "stone": 80, "timber": 80}, "captive": 0.6,
@@ -300,10 +300,17 @@ const WAYSTONE_MODS := [
 	["Monsters have (\\d+)% increased Evasion", "evasion", 0.01, "enemies dodge more"],
 	["(\\d+)% increased (?:Rarity|Quantity) of Items", "rarity", 0.01, "more loot"],
 	["^Item Rarity: \\+(\\d+)%", "rarity", 0.01, "more loot"],
+	["^Item Quantity: \\+(\\d+)%", "rarity", 0.01, "more loot"],
+	["^Monster Pack Size: \\+(\\d+)%", "pack", 0.01, "%d%% more enemies, and more loot"],
 	["Cursed with Elemental Weakness", "curse_res", -20.0, "your fighters have 20% less fire, cold and lightning resistance"],
 	["Cursed with Enfeeble", "curse_damage", -0.2, "your fighters deal 20% less damage"],
 	["Cursed with Temporal Chains", "curse_damage", -0.1, "your fighters act slower"],
 ]
+
+
+## A real waystone (Precursor Tablets share the stash category but are not trips).
+static func is_waystone(item: Dictionary) -> bool:
+	return str(item.get("item_class", "")).contains("Waystone")
 
 
 ## Turns a waystone item into a one-time expedition place. Same waystone, same expedition.
@@ -317,13 +324,22 @@ static func expedition(item: Dictionary) -> Dictionary:
 	var texts: Array = []
 	for mod in item.get("mods", []):
 		texts.append_array(str(mod.text).split("\n"))
+	var mod_count := texts.size()
 	for key in item.get("properties", {}):
 		texts.append("%s: %s" % [key, item.properties[key]])
-	for text in texts:
-		var line := str(text).strip_edges()
+	# Property lines (Monster Pack Size, Item Rarity) are the totals of the mods. They only count when no mod
+	# already gave that effect, so nothing counts twice.
+	var from_mods := {}
+	for i in texts.size():
+		var line := str(texts[i]).strip_edges()
 		if line == "" or line.begins_with("Waystone Drop Chance") or line.begins_with("Revives Available"):
 			continue
+		var found := _waystone_match(line)
+		if i >= mod_count and not found.is_empty() and from_mods.has(found.key):
+			continue
 		var effect := _waystone_effect(line, effects)
+		if i < mod_count and not found.is_empty():
+			from_mods[found.key] = true
 		if effect != "" or not line.contains(":"):
 			lines.append({"text": line, "effect": effect if effect != "" else "no effect on an expedition"})
 
@@ -350,6 +366,15 @@ static func expedition(item: Dictionary) -> Dictionary:
 		"text": "A tier %d waystone opens the way to far lands. One trip, then the waystone is gone." % waystone_tier,
 		"effects": effects, "lines": lines, "waystone": str(item.get("id", "")),
 	}
+
+
+## Which WAYSTONE_MODS entry a line matches: {"key", "value"} or {}.
+static func _waystone_match(line: String) -> Dictionary:
+	for entry in WAYSTONE_MODS:
+		var m := RegEx.create_from_string(entry[0]).search(line)
+		if m != null:
+			return {"key": entry[1], "value": m.get_string(1) if m.get_group_count() >= 1 else ""}
+	return {}
 
 
 ## Adds one waystone line to the effects. Returns what it does, or "" if nothing.

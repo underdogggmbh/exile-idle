@@ -455,6 +455,10 @@ static func effect_text(kind: String, lvl: int) -> String:
 			var text := "Up to %d warbands out at once." % d.warbands
 			if d.scout < 1.0:
 				text += " Scouting costs %d%% less." % roundi((1.0 - d.scout) * 100.0)
+			if lvl == 2:
+				text += " Opens waystone expeditions, and the Ashen Marches once Redcliff falls."
+			elif lvl == 3:
+				text += " Opens the Frostspire Peaks once Blackfort falls."
 			return text
 		"infirmary":
 			return "%d beds. Wounds heal %sx as fast in a bed." % [d.beds, String.num(d.speed, 1).trim_suffix(".0")]

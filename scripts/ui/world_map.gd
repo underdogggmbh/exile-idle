@@ -40,8 +40,9 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	# Only moving warbands need a redraw every frame; everything else redraws when it changes.
-	if is_visible_in_tree() and not Stronghold.state.runs.is_empty():
+	# Only warbands moving on this map need a redraw every frame; everything else redraws when it changes.
+	if is_visible_in_tree() and Stronghold.state.runs.values().any(func(run: Dictionary) -> bool:
+			return WorldRules.LOCATIONS.has(run.location) and WorldRules.region_of(run.location) == region):
 		queue_redraw()
 
 

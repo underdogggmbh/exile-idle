@@ -790,8 +790,9 @@ func attention() -> Array:
 			"tip": "Gems in the stash can make your fighters stronger at the library." + (
 				"\n+%d%% power for %s." % [roundi(float(idea.gain) * 100.0), _first(state.fighters[idea.fighter].name)]
 				if float(idea.gain) > 0.0 else "")})
-	var waystones: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return ItemStats.category(i) == "waystone")
-	if not waystones.is_empty() and StrongholdRules.level(state, "war_table") >= EXPEDITION_WAR_TABLE:
+	var waystones: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return WorldRules.is_waystone(i))
+	if not waystones.is_empty() and StrongholdRules.level(state, "war_table") >= EXPEDITION_WAR_TABLE \
+			and state.runs.size() < StrongholdRules.warbands(state) and not ready_fighters().is_empty():
 		out.append({"id": "waystones", "text": "Expedition ready", "tone": "info", "count": 0, "tab": "War Table",
 			"tip": "%s in the stash. Send a warband through one from the war table." % _plural(waystones.size(), "waystone"),
 			"link": {"tab": "War Table", "expeditions": true}})
@@ -959,6 +960,8 @@ func stash_use(item: Dictionary) -> String:
 		return "Use it at the forge" if not StrongholdRules.single(state, "forge").is_empty() else "An orb: build a forge to use it"
 	match ItemStats.category(item):
 		"waystone":
+			if not WorldRules.is_waystone(item):
+				return "Kept for later"
 			if StrongholdRules.level(state, "war_table") < EXPEDITION_WAR_TABLE:
 				return "An expedition, with war table level %d" % EXPEDITION_WAR_TABLE
 			return "An expedition at the war table"
@@ -1684,6 +1687,8 @@ func _salvage(item_id: String, quiet: bool = false) -> Dictionary:
 		return {"ok": false, "reason": "The forge only breaks down gear and flasks."}
 	if worn_by(item_id) != "" or item.get("trophy", false):
 		return {"ok": false, "reason": "Take it off first."}
+	if int(state.resources.iron) >= StrongholdRules.storage(state):
+		return {"ok": false, "reason": "The iron store is full. Spend or sell iron first, or the item would be lost for nothing."}
 	var iron := ItemCraft.salvage_iron(item, StrongholdRules.info("forge", forge.level).salvage)
 	var kept := _store("iron", iron)
 	state.armory.erase(item_id)
@@ -1740,12 +1745,30 @@ func _craft(item_id: String, orb_id: String) -> Dictionary:
 	for key in ITEM_META:
 		if item.has(key):
 			fresh[key] = item[key]
+	var power_before: int = stats_of(owner).power if owner != "" else 0
 	var said := ItemCraft.apply(fresh, orb, _rng)
 	fresh.version = int(item.get("version", 1)) + 1
 	fresh.value = ItemRules.value_of(fresh)
 	state.armory[item_id] = fresh
 	_use_one(orb_id)
-	_news("%s on %s: %s." % [orb_item.name, fresh.name, said], "built", {"tab": "Company"})
+	state.stats.crafted = int(state.stats.get("crafted", 0)) + 1
+	# Say what it did for the fighters: the wearer's power, or who it is an upgrade for now.
+	var text := "%s on %s: %s." % [orb_item.name, fresh.name, said]
+	var link := {"tab": "Company"}
+	var action := {}
+	if owner != "":
+		var power_after: int = stats_of(owner).power
+		text += " %s: %s power." % [_first(state.fighters[owner].name), UiKit.percent_change(power_before, power_after)]
+		link = {"tab": "Company", "fighter": owner}
+	else:
+		var upgrade := best_upgrade(fresh)
+		if not upgrade.is_empty():
+			var who := _first(state.fighters[upgrade.fighter].name)
+			fresh.fresh = true
+			text += " Now +%d%% power for %s." % [roundi(upgrade.gain * 100.0), who]
+			link = {"tab": "Company", "fighter": upgrade.fighter}
+			action = {"label": "Equip on %s" % who, "type": "equip", "fighter": upgrade.fighter, "item": item_id, "slot": upgrade.slot}
+	_news(text, "built", link, action)
 	return {"ok": true, "result": said}
 
 
@@ -1811,8 +1834,8 @@ const EXPEDITION_WAR_TABLE := 2
 
 func _expedition(waystone_id: String, members: Array) -> Dictionary:
 	var item: Dictionary = state.armory.get(waystone_id, {})
-	if item.is_empty() or ItemStats.category(item) != "waystone":
-		return {"ok": false}
+	if item.is_empty() or not WorldRules.is_waystone(item):
+		return {"ok": false, "reason": "Only waystones open expeditions." if not item.is_empty() else ""}
 	if StrongholdRules.level(state, "war_table") < EXPEDITION_WAR_TABLE:
 		return {"ok": false, "reason": "Expeditions need the war table at level %d." % EXPEDITION_WAR_TABLE}
 	var loc := WorldRules.expedition(item)
@@ -2163,7 +2186,7 @@ func new_state() -> Dictionary:
 ## Counters. The first-steps guide reads equips, runs_sent, reports_read and hired.
 static func new_stats() -> Dictionary:
 	return {"items_sent": 0, "gold_earned": 0.0, "by_player": {}, "equips": 0, "runs_sent": 0, "reports_read": 0, "hired": 0,
-		"built": 0}
+		"built": 0, "crafted": 0}
 
 
 func _new_world() -> Dictionary:

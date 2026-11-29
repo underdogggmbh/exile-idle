@@ -800,7 +800,7 @@ func _orb_picker(orbs: Array, forge_level: int) -> void:
 		var orb := ItemCraft.orb_of(orb_item)
 		var text := "%s x%d" % [orb_item.name, int(orb_item.get("stack_size", 1))]
 		if int(orb.forge) > forge_level:
-			text += " (forge %d)" % orb.forge
+			text += " (needs forge level %d)" % orb.forge
 		var b := UiKit.toggle(text, group, func() -> void:
 			_orb = orb_item.id
 			_last_craft = ""
@@ -850,10 +850,15 @@ func _craft_row(item: Dictionary, orb_item: Dictionary, orb: Dictionary) -> Cont
 	var card := _item_card(item)
 	var line: HBoxContainer = card.get_child(0)
 	var orb_id: String = orb_item.id
+	var owner := Stronghold.worn_by(item.id)
 	var use := UiKit.button("Use", func() -> void:
 		if orb.id == "vaal":
 			Modal.ask(self, "Corrupt %s?" % item.name, "A Vaal orb does something good, nothing, or something bad. The item cannot be crafted after.",
 				"Corrupt", func() -> void: _use_orb(item.id, orb_id))
+		elif orb.id in ["chaos", "annul"] and owner != "":
+			var who: String = Stronghold.state.fighters[owner].name.split(" ")[0]
+			Modal.ask(self, "%s on %s's %s?" % [orb_item.name, who, item.name],
+				"It takes a random mod off, so %s may get weaker." % who, "Use it", func() -> void: _use_orb(item.id, orb_id))
 		else:
 			_use_orb(item.id, orb_id))
 	use.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -879,6 +884,10 @@ func _salvage_section(forge_level: int) -> void:
 	var state: Dictionary = Stronghold.state
 	var mult: float = StrongholdRules.info("forge", forge_level).salvage
 	_body.add_child(UiKit.tip(UiKit.heading("Salvage into iron"), UiKit.TIPS.salvage))
+	if int(state.resources.iron) >= StrongholdRules.storage(state):
+		_body.add_child(_wrapped("The iron store is full. Spend or sell iron first, or salvaged items would be lost for nothing.",
+			UiKit.BODY, Tiles.WARN))
+		return
 	var junk := Stronghold.junk()
 	var junk_iron := 0
 	for item_id in junk:

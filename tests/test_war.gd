@@ -61,6 +61,8 @@ func _run() -> bool:
 
 	# --- Defeat and wounds ---------------------------------------------------------
 	hold.state.resources.provisions = 100
+	for f in hold.state.fighters.values():
+		f.wound = {}
 	var lost: Dictionary = hold.send_run("stonewatch", _all_members(hold))
 	hold.advance(lost.minutes * 60.0 + 1.0)
 	check("stonewatch beats the fresh company", hold.state.reports[0].outcome != "victory", true)

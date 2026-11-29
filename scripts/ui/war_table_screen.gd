@@ -393,7 +393,7 @@ func _build_region() -> void:
 
 
 func _waystones() -> Array:
-	return Stronghold.state.armory.values().filter(func(i: Dictionary) -> bool: return ItemStats.category(i) == "waystone")
+	return Stronghold.state.armory.values().filter(func(i: Dictionary) -> bool: return WorldRules.is_waystone(i))
 
 
 func _build_expeditions() -> void:

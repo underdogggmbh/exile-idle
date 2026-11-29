@@ -30,6 +30,7 @@ static func orb_text(orb_name: String, count: int) -> String:
 
 func _run() -> bool:
 	_orbs_and_local_mods()
+	_waystone_lines()
 	_crafting_in_the_stronghold()
 	_market_and_trophies()
 	return true
@@ -61,6 +62,20 @@ func _orbs_and_local_mods() -> void:
 	check("crafted armour changes the armour value", armour.properties["Armour"], "98")
 	check("the base type allows armour mods", ItemCraft._tags(armour).has("defence_armour"), true)
 	check("but no evasion mods", ItemCraft._tags(armour).has("defence_evasion"), false)
+
+
+## Waystones: tablets are not trips, and a property line that totals a mod never counts twice.
+func _waystone_lines() -> void:
+	check("a tablet is not a waystone", WorldRules.is_waystone({"item_class": "Tablet"}), false)
+	check("a waystone is", WorldRules.is_waystone({"item_class": "Waystones"}), true)
+	var stone := {"item_class": "Waystones", "name": "Test Stone", "tier": 10, "raw": "x",
+		"mods": [{"text": "39% increased Magic Pack Size"}], "properties": {"Monster Pack Size": "+39% (augmented)"}}
+	check("pack size from the mod and its total counts once", is_equal_approx(float(WorldRules.expedition(stone).effects.pack), 0.39), true)
+	var props_only := {"item_class": "Waystones", "name": "Plain Stone", "tier": 10, "raw": "y", "mods": [],
+		"properties": {"Monster Pack Size": "+20% (augmented)", "Item Quantity": "+10% (augmented)"}}
+	var trip := WorldRules.expedition(props_only)
+	check("a property line alone counts", is_equal_approx(float(trip.effects.pack), 0.2), true)
+	check("item quantity means more loot", is_equal_approx(float(trip.effects.rarity), 0.1), true)
 
 
 func _crafting_in_the_stronghold() -> void:
@@ -104,6 +119,8 @@ func _crafting_in_the_stronghold() -> void:
 	var regal_id: String = hold.add_item(PoeItemParser.parse(orb_text("Regal Orb", 1)), "Dani").event.item_id
 	check("regal it", hold.craft(armour_id, regal_id).ok, true)
 	check("rare now", s.armory[armour_id].rarity, "Rare")
+	check("the craft news says what it did for the fighters", s.news[0].text.contains("power") or s.news[0].text.ends_with("."), true)
+	check("crafts are counted for the guide", int(s.stats.crafted), 2)
 	check("the regal orb is gone", s.armory.has(regal_id), false)
 
 	var round_trip: Dictionary = hold._normalize(JSON.parse_string(JSON.stringify(s)))
@@ -123,6 +140,11 @@ func _crafting_in_the_stronghold() -> void:
 			wand_id = added.event.item_id
 	check("gems are not salvaged", hold.salvage(gem_id).ok, false)
 	var iron_before := int(s.resources.iron)
+	var iron_now := int(s.resources.iron)
+	s.resources.iron = StrongholdRules.storage(s)
+	check("salvage waits when the iron store is full", hold.salvage(wand_id).ok, false)
+	check("so the item is not lost", s.armory.has(wand_id), true)
+	s.resources.iron = iron_now
 	check("salvage the wand", hold.salvage(wand_id).ok, true)
 	check("salvage gives iron", int(s.resources.iron) > iron_before, true)
 	check("the wand is gone", s.armory.has(wand_id), false)

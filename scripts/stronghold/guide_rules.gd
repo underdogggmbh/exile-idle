@@ -15,13 +15,15 @@ const STEPS := [
 const BUILD_GOALS := {
 	"forge": "Build a forge: salvage spare gear for iron, craft with your orbs",
 	"library": "Build a library: your fighters learn skills from PoE2 gems",
+	"market": "Build a market: trade spare stores and get more for sold items",
+	"trophy_hall": "Build a trophy hall: hang Redcliff's banner for the whole company",
 }
 
 ## After the first steps, in order. Done goals are skipped, whatever order they were reached in.
 const GOALS := [
-	["take", "wolfwood"], ["keep", 2], ["walls", 2], ["build", "forge"], ["take", "ashford"], ["take", "hideout"],
-	["build", "library"], ["keep", 3],
-	["take", "crypt"], ["take", "stonewatch"], ["take", "redcliff"], ["war_table", 2], ["take", "ember_village"],
+	["take", "wolfwood"], ["keep", 2], ["walls", 2], ["build", "forge"], ["craft"], ["take", "ashford"], ["take", "hideout"],
+	["build", "library"], ["build", "market"], ["keep", 3],
+	["take", "crypt"], ["take", "stonewatch"], ["take", "redcliff"], ["build", "trophy_hall"], ["war_table", 2], ["take", "ember_village"],
 	["keep", 4], ["take", "blackfort"], ["war_table", 3], ["take", "stormhold"], ["take", "frostspire"],
 ]
 
@@ -69,11 +71,21 @@ static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: 
 			return {"kind": "goal", "id": "war_table_%d" % goal[1],
 				"text": "Upgrade the war table to reach %s" % WorldRules.REGIONS[region].name,
 				"link": {"tab": "Stronghold", "building": "war_table"}}
+		if goal[0] == "craft" and int(state.stats.get("crafted", 0)) == 0 and _has_orb(state) \
+				and not StrongholdRules.single(state, "forge").is_empty():
+			return {"kind": "goal", "id": "craft", "text": "Use a PoE2 orb from the stash at the forge",
+				"link": {"tab": "Stronghold", "building": StrongholdRules.single(state, "forge").id}}
 		if goal[0] == "walls" and StrongholdRules.level(state, "walls") < int(goal[1]):
 			return {"kind": "goal", "id": "walls_%d" % goal[1],
 				"text": "Build %s: raiders strike back" % StrongholdRules.info("walls", int(goal[1])).name.to_lower(),
 				"link": {"tab": "Stronghold", "building": "walls"}}
 		if goal[0] == "build" and not state.buildings.values().any(func(b: Dictionary) -> bool: return b.kind == goal[1]):
+			var need := StrongholdRules.keep_needed(goal[1], 1)
+			if StrongholdRules.keep_level(state) < need:
+				return {"kind": "goal", "id": "keep_for_" + goal[1],
+					"text": "Upgrade the keep to %s: a %s needs it" % [StrongholdRules.STAGES[need - 1],
+						StrongholdRules.building_name(goal[1]).to_lower()],
+					"link": {"tab": "Stronghold", "building": "keep"}}
 			if _free_plots(state) == 0:
 				return {"kind": "goal", "id": "plot_for_" + goal[1],
 					"text": "Free a plot for a %s: upgrade the keep, or tear a building down" % StrongholdRules.building_name(goal[1]).to_lower(),
@@ -89,3 +101,13 @@ static func _free_plots(state: Dictionary) -> int:
 		if not state.buildings.has("p%d" % plot):
 			free += 1
 	return free
+
+
+## An orb the forge can use now is in the stash. Without one the orb goal is skipped, so it never blocks.
+static func _has_orb(state: Dictionary) -> bool:
+	var forge := StrongholdRules.single(state, "forge")
+	for item in state.armory.values():
+		var orb := ItemCraft.orb_of(item)
+		if not orb.is_empty() and not forge.is_empty() and int(orb.forge) <= int(forge.level):
+			return true
+	return false

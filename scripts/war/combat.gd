@@ -17,6 +17,7 @@ const FLASK_THRESHOLD := 0.45
 const WITHER_PER_STACK := 0.06
 const WITHER_MAX_STACKS := 5.0
 const ARMOUR_CAP := 0.9
+const ENEMY_SPREAD := 0.2
 
 
 ## warband: [{"id", "name", "row" ("front"/"back"), "stats" (FighterStats.compute), "kind" (optional: "wall")}]
@@ -31,6 +32,11 @@ static func simulate(warband: Array, enemies: Array, rng: RandomNumberGenerator,
 	var side_b: Array = []
 	for e in enemies:
 		var copy: Dictionary = e.duplicate(true)
+		# Every fight is a little different: enemies come a bit stronger or weaker, so odds are not just 0 or 100%.
+		copy.life = float(copy.life) * rng.randf_range(1.0 - ENEMY_SPREAD, 1.0 + ENEMY_SPREAD)
+		var hit := rng.randf_range(1.0 - ENEMY_SPREAD, 1.0 + ENEMY_SPREAD)
+		for kind in copy.damage:
+			copy.damage[kind] = float(copy.damage[kind]) * hit
 		copy["max_life"] = copy.life
 		copy["wither"] = 0.0
 		side_b.append(copy)
