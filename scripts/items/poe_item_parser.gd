@@ -89,7 +89,7 @@ static func parse(raw: String) -> Dictionary:
 			if stripped.is_empty():
 				continue
 
-			# Advanced format: "{ Prefix Modifier "Name" (Tier: 2) — Tags }" starts a mod.
+			# Advanced format: "{ Prefix Modifier "Name" (Tier: 2), long dash, Tags }" starts a mod.
 			if stripped.begins_with("{") and stripped.ends_with("}"):
 				current_mod = _parse_mod_header(stripped)
 				item.mods.append(current_mod)
