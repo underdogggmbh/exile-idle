@@ -1,5 +1,7 @@
 # UX review: phases 1 and 2 (review 2, phases 3 to 5, is at the end)
 
+Review 3, "show, don't tell" (one visual language for the whole game, with a plan), is in `docs/SHOW_DONT_TELL.md`.
+
 Reviewed Nov 29 with the gamedev skills `game-ui-ux`, `godot-ui-control`, `game-feel`, `save-systems` and
 `godot-gdscript-headless-testing`.
 
