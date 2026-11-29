@@ -16,7 +16,7 @@ Built in Godot 4.7 with Kenney assets. (Working title.) See `docs/DESIGN.md` for
    The game starts `bin/poe-hotkey.exe` by itself and closes it again when the game closes.
 2. The status line should say the helper is running.
 3. Switch to PoE2, hover any item (inventory, stash or a ground label) and press **Ctrl+B**.
-4. The item shows up in the game with its building and value.
+4. The item lands in its building on the map, and the gold shows up in the side panel.
 
 No hotkey? Ctrl+C an item in PoE2 and click **Paste item from clipboard** in the game.
 The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.log`.
@@ -36,11 +36,20 @@ The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.l
 
 ## For developers
 
-Run the item reader tests:
+Run the tests:
 
 ```
 godot --headless --path . -s res://tests/test_item_parser.gd
+godot --headless --path . -s res://tests/test_stronghold.gd
 ```
+
+Render screenshots of the main screen at three stages (needs a display, e.g. `xvfb-run` on Linux):
+
+```
+godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
+```
+
+The stronghold is saved to `%APPDATA%\Godot\app_userdata\Exile Idle\stronghold.json`.
 
 Rebuild the helper (needs Go):
 

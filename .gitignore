@@ -9,6 +9,7 @@
 # Only the sprites we actually use get copied into assets/kenney/.
 assets/_incoming/*
 !assets/_incoming/.gitkeep
+!assets/_incoming/.gdignore
 
 # OS clutter
 .DS_Store

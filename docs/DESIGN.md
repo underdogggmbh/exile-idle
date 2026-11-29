@@ -86,8 +86,8 @@ Every drop pushes something forward.
 
 | Dates | Milestone |
 |---|---|
-| Nov 30 to Dec 2 | Hotkey helper, item reader, item shows up in the game |
-| Dec 3 to 5 | Stronghold core: map, buildings, item rules, gold, selling, save |
+| Nov 30 to Dec 2 | Hotkey helper, item reader, item shows up in the game (done Nov 29) |
+| Dec 3 to 5 | Stronghold core: map, buildings, item rules, gold, selling, save (done Nov 29) |
 | Dec 6 to 8 | LAN co-op: host and join, shared state, arrivals feed |
 | Dec 9 | Commanders, missions, unlocks, stronghold stages |
 | Dec 10 | Siege finale and weekend recap |
