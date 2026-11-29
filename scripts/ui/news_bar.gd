@@ -121,9 +121,9 @@ static func action_possible(action: Dictionary) -> bool:
 
 ## Runs a news action and says what happened.
 static func run_action(action: Dictionary, bar: NewsBar) -> void:
-	var result := Stronghold.apply(action)
-	if result.get("ok", false) and action.type == "send_run":
-		bar.show_message("Warband sent to %s again." % WorldRules.place(action.location).get("name", "the same place"), "good")
+	Stronghold.when_done(Stronghold.apply(action), func(result: Dictionary) -> void:
+		if result.get("ok", false) and action.type == "send_run" and is_instance_valid(bar):
+			bar.show_message("Warband sent to %s again." % WorldRules.place(action.location).get("name", "the same place"), "good"))
 
 
 ## A news entry's parts as a row of icons, names and numbers. See Stronghold._news for the shapes.

@@ -1,7 +1,9 @@
 extends Node
 ## The shared game state: the company, the armory, raids, the tavern, resources. Available as "Stronghold".
-## Every change goes through apply(). For LAN co-op the host will own this state and the
-## other PC will send its actions over the network instead of applying them itself.
+## Every change goes through apply(). In LAN co-op (Net) the host owns this state; on the PC that joined,
+## net_role is "client": apply() sends the action to the host and returns {"ok", "pending", "request"} (use
+## when_done() for the real result), time does not run, nothing is saved, and the state is a mirror that
+## mirror_full() and mirror_patch() keep up to date.
 ##
 ## Time: state.clock counts game seconds. It runs with real time (times time_scale for testing),
 ## and catches up for the time the game was closed, so raids finish and wounds heal while you play PoE2.
@@ -46,7 +48,12 @@ const CATCH_UP_STEP := 30.0
 const ITEM_META := ["id", "by", "arrived_at", "version", "fresh", "upgrade_for", "craft", "trophy", "stack_size"]
 
 var state: Dictionary = {}
+## This PC's player: who found an item, who did something (news "by").
 var local_player := "Exile"
+## "solo", "host" or "client" (see Net).
+var net_role := "solo"
+## On the client: sends an action to the host, (request id, action). Empty while the host is gone.
+var forward_action := Callable()
 ## Speeds up game time for testing (F8 in the game). Not saved.
 var time_scale := 1.0
 
@@ -64,16 +71,23 @@ var _difficulty_cache := {}
 const GLANCE_SECONDS := 60.0
 var _glance_left := 0.0
 var _glance_last := ""
+## Who the action being applied is for (news "by"): this player, or the friend whose action the host applies.
+var _actor := ""
+var _next_request := 0
+## On the client: request id -> Callable waiting for the host's answer.
+var _pending := {}
 
 
 func _ready() -> void:
 	_rng.randomize()
-	local_player = _default_player_name()
+	local_player = _own_name()
 	if _test_run or not load_game():
 		state = new_state()
 
 
 func _process(delta: float) -> void:
+	if net_role == "client":
+		return
 	advance(delta * time_scale)
 	_save_timer += delta
 	if _save_timer >= AUTOSAVE_SECONDS:
@@ -254,6 +268,27 @@ func mark_reports_read() -> void:
 
 ## The only place where the game state changes. Returns what happened, or {"ok": false}.
 func apply(action: Dictionary) -> Dictionary:
+	if net_role == "client":
+		return _forward(action)
+	var outer := _actor
+	if _actor == "":
+		_actor = local_player
+	var result := _apply(action)
+	_actor = outer
+	return result
+
+
+## The host applies an action from the friend's PC: the same rules, the friend's name on what it does,
+## and no message on the host's screen when it does not work (the answer tells the friend).
+func apply_for(action: Dictionary, player: String) -> Dictionary:
+	var outer := _actor
+	_actor = player
+	var result := apply(action)
+	_actor = outer
+	return result
+
+
+func _apply(action: Dictionary) -> Dictionary:
 	var result: Dictionary
 	match action.get("type", ""):
 		"add_item":
@@ -329,9 +364,96 @@ func apply(action: Dictionary) -> Dictionary:
 				"learn", "cut", "level_skill", "support", "remove_support", "hire", "dismiss", "treat"]:
 			_update_hold()
 		changed.emit()
-	elif result.has("reason") and result.reason != "double press":
+	elif result.has("reason") and result.reason != "double press" and _actor == local_player:
 		notice.emit(result.reason)
 	return result
+
+
+# --- Co-op: the PC that joined ---------------------------------------------------------
+
+## Sends an action to the host. The answer comes back through remote_done().
+func _forward(action: Dictionary) -> Dictionary:
+	if not forward_action.is_valid():
+		var reason := "The host is not connected right now. Try again when it is back."
+		notice.emit(reason)
+		return {"ok": false, "reason": reason}
+	_next_request += 1
+	forward_action.call(_next_request, action)
+	return {"ok": true, "pending": true, "request": _next_request}
+
+
+## Runs then(result) with the real result: now, or when the host answers a forwarded action.
+func when_done(result: Dictionary, then: Callable) -> void:
+	if result.get("pending", false):
+		_pending[int(result.request)] = then
+	else:
+		then.call(result)
+
+
+## The host's answer to a forwarded action.
+func remote_done(request: int, result: Dictionary) -> void:
+	if not result.get("ok", false) and result.has("reason") and result.reason != "double press":
+		notice.emit(result.reason)
+	if result.get("ok", false) and result.get("event", {}) is Dictionary and result.get("event", {}).has("item_id"):
+		item_arrived.emit(result.event)
+	var then: Variant = _pending.get(request)
+	_pending.erase(request)
+	if then is Callable and then.is_valid():
+		then.call(result)
+
+
+## The whole state from the host, when this PC joins. player: the name the host knows this PC by.
+func mirror_full(data: Dictionary, player: String) -> void:
+	net_role = "client"
+	local_player = player
+	state = data
+	_difficulty_cache.clear()
+	away_report = {}
+	changed.emit()
+
+
+## What changed on the host. New news and a new report are announced here like on the host; the screens
+## rebuild only when the host's did (patch.changed), not for the clock ticking on.
+func mirror_patch(patch: Dictionary) -> void:
+	var newest := int(state.news[0].id) if not state.get("news", []).is_empty() else -1
+	var first_report := _report_key(state.reports[0]) if not state.get("reports", []).is_empty() else ""
+	StateSync.apply_patch(state, patch)
+	_difficulty_cache.clear()
+	var fresh: Array = state.news.filter(func(n: Dictionary) -> bool: return int(n.id) > newest)
+	fresh.reverse()
+	for entry in fresh:
+		news_added.emit(entry)
+	if not state.reports.is_empty() and _report_key(state.reports[0]) != first_report:
+		run_finished.emit(state.reports[0])
+	if patch.get("changed", false):
+		changed.emit()
+
+
+## Back to this PC's own stronghold after playing on someone else's.
+func leave_mirror() -> void:
+	net_role = "solo"
+	forward_action = Callable()
+	_pending.clear()
+	local_player = _own_name()
+	if _test_run or not load_game():
+		state = new_state()
+	_difficulty_cache.clear()
+	changed.emit()
+
+
+## News on the host when a friend joins or leaves.
+func note_joined(player: String) -> void:
+	_news("%s joined your stronghold." % player, "info", {}, {}, [["icon", "person"], ["text", player], ["word", "joined", "good"]])
+	changed.emit()
+
+
+func note_left(player: String) -> void:
+	_news("%s left. The stronghold goes on here." % player, "info", {}, {}, [["icon", "person"], ["text", player], ["word", "left", "info"]])
+	changed.emit()
+
+
+static func _report_key(report: Dictionary) -> String:
+	return "%s@%s" % [report.get("run", ""), str(report.get("at", ""))]
 
 
 # --- Time -------------------------------------------------------------------
@@ -339,7 +461,7 @@ func apply(action: Dictionary) -> Dictionary:
 ## Moves game time forward: income, wages, production, construction, drilling, healing, raids,
 ## scouting, tavern, plunder recovery, and raids on the stronghold.
 func advance(seconds: float) -> void:
-	if seconds <= 0.0:
+	if seconds <= 0.0 or net_role == "client":
 		return
 	state.clock += seconds
 	var dirty := false
@@ -2219,6 +2341,8 @@ func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary
 		"id": state.next_news_id, "text": text, "kind": kind, "at": state.clock,
 		"link": link, "action": action,
 	}
+	if _actor != "":
+		entry.by = _actor
 	if not parts.is_empty():
 		entry.parts = parts
 	state.next_news_id += 1
@@ -2290,6 +2414,8 @@ func _new_world() -> Dictionary:
 
 
 func reset() -> void:
+	if net_role == "client":
+		return
 	state = new_state()
 	save_game()
 	changed.emit()
@@ -2299,7 +2425,7 @@ func reset() -> void:
 ## Once an hour the old save is kept as stronghold.bak.json before it is replaced.
 func save_game(path: String = SAVE_PATH) -> void:
 	_save_timer = 0.0
-	if _test_run and path == SAVE_PATH:
+	if (_test_run and path == SAVE_PATH) or net_role == "client":
 		return
 	state.last_tick = Time.get_unix_time_from_system()
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
@@ -2546,6 +2672,15 @@ func _fingerprint(item: Dictionary) -> String:
 		if not line.begins_with("Note:"):
 			lines.append(line.strip_edges())
 	return "\n".join(lines).md5_text()
+
+
+## This PC's player name from Settings, else the PC's user name. Settings is found through the tree, because
+## tests load this script before the autoloads exist.
+func _own_name() -> String:
+	var tree := Engine.get_main_loop() as SceneTree
+	var settings: Node = tree.root.get_node_or_null("Settings") if tree != null else null
+	var chosen := str(settings.get("player_name")) if settings != null else ""
+	return chosen if chosen != "" else _default_player_name()
 
 
 func _default_player_name() -> String:

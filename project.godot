@@ -24,6 +24,7 @@ Settings="*res://scripts/autoload/settings.gd"
 ItemBridge="*res://scripts/autoload/item_bridge.gd"
 Stronghold="*res://scripts/autoload/stronghold.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
+Net="*res://scripts/autoload/net.gd"
 
 [display]
 

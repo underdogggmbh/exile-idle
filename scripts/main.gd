@@ -105,7 +105,7 @@ func go(link: Dictionary) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
-	if event.keycode == KEY_F8:
+	if event.keycode == KEY_F8 and Stronghold.net_role != "client":
 		var index := TEST_SPEEDS.find(Stronghold.time_scale)
 		Stronghold.time_scale = TEST_SPEEDS[(index + 1) % TEST_SPEEDS.size()]
 		_news.show_message("Test speed x%d" % Stronghold.time_scale if Stronghold.time_scale > 1.0 else "Normal speed", "info")
@@ -148,6 +148,9 @@ func _guide_rect() -> Rect2:
 
 
 func _on_item_arrived(event: Dictionary) -> void:
+	# In co-op only the player who sent the item jumps to it; the other screen stays where it is.
+	if str(event.get("by", Stronghold.local_player)) != Stronghold.local_player:
+		return
 	var upgrade: Dictionary = event.get("upgrade", {})
 	if not upgrade.is_empty() and Stronghold.state.fighters.has(upgrade.fighter):
 		_company.select_fighter(upgrade.fighter)

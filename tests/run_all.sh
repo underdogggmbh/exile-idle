@@ -5,7 +5,7 @@ set -u
 GODOT="${1:-godot}"
 cd "$(dirname "$0")/.."
 status=0
-for suite in test_item_parser test_fighters test_stronghold test_war test_forge test_library test_defense test_economy; do
+for suite in test_item_parser test_fighters test_stronghold test_war test_forge test_library test_defense test_economy test_coop; do
 	log="$(mktemp)"
 	timeout -s KILL 180 "$GODOT" --headless --path . -s "res://tests/$suite.gd" >"$log" 2>&1
 	code=$?
@@ -18,6 +18,12 @@ for suite in test_item_parser test_fighters test_stronghold test_war test_forge 
 	fi
 	rm -f "$log"
 done
+# LAN co-op: two copies of the game, one hosts and one joins (tests/coop_peer.gd).
+if tests/coop_check.sh "$GODOT"; then
+	echo "ok   coop (two copies)"
+else
+	status=1
+fi
 # The layout check: the screenshot walk, headless, fails if anything reaches past the 1280 px the game is laid out in.
 log="$(mktemp)"
 timeout -s KILL 300 "$GODOT" --headless --path . -s res://tests/screenshot.gd -- --check >"$log" 2>&1

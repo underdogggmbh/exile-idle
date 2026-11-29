@@ -1,6 +1,7 @@
 extends Node
 ## Settings for this PC only, not part of the shared game: sound, where the window sits, the guide,
-## which news this player has seen. Saved in user://settings.cfg. Available as "Settings".
+## which news this player has seen, this player's name and the last host joined for LAN co-op.
+## Saved in user://settings.cfg. Available as "Settings".
 
 signal sound_changed
 
@@ -10,11 +11,19 @@ const DEFAULT_VOLUME := 0.5
 var volume := DEFAULT_VOLUME
 var muted := false
 var guide_hidden := false
-## The newest news entry this player has seen. Everything newer counts as unread.
-var news_seen_id := 0
+## The newest news entry this player has seen. Everything newer counts as unread. Kept apart for this PC's own
+## stronghold and the one it joins in co-op, whose news count on their own.
+var news_seen_id: int:
+	get:
+		return int(_seen.get(_world(), 0))
+var _seen := {"own": 0}
 ## Status chip kinds this player has clicked once. Until then a chip says its word ("reports 2"), after that
 ## the icon and the number are enough.
 var learned_chips := {}
+## This player's name in co-op ("Found by", who did what). Empty: the PC's user name.
+var player_name := ""
+## The address of the last stronghold this PC joined, to offer it again.
+var last_host := ""
 
 var _file := ConfigFile.new()
 
@@ -24,9 +33,13 @@ func _ready() -> void:
 		volume = clampf(float(_file.get_value("sound", "volume", DEFAULT_VOLUME)), 0.0, 1.0)
 		muted = bool(_file.get_value("sound", "muted", false))
 		guide_hidden = bool(_file.get_value("ui", "guide_hidden", false))
-		news_seen_id = int(_file.get_value("ui", "news_seen_id", 0))
+		_seen.own = int(_file.get_value("ui", "news_seen_id", 0))
+		if _file.has_section_key("coop", "news_seen_joined"):
+			_seen.joined = int(_file.get_value("coop", "news_seen_joined", 0))
 		for chip_id in _file.get_value("ui", "learned_chips", []):
 			learned_chips[str(chip_id)] = true
+		player_name = str(_file.get_value("coop", "player_name", ""))
+		last_host = str(_file.get_value("coop", "last_host", ""))
 	_place_window.call_deferred()
 
 
@@ -62,10 +75,32 @@ func learn_chip(chip_id: String) -> void:
 	save()
 
 
+func set_player_name(value: String) -> void:
+	player_name = value.strip_edges().left(20)
+	save()
+
+
+func set_last_host(value: String) -> void:
+	last_host = value
+	save()
+
+
 func mark_news_seen(news_id: int) -> void:
 	if news_id > news_seen_id:
-		news_seen_id = news_id
+		_seen[_world()] = news_id
 		save()
+
+
+## First time on a friend's stronghold: their old news counts as seen, so only what happens from now on is new.
+func start_joined_news(newest_id: int) -> void:
+	if not _seen.has("joined"):
+		_seen.joined = newest_id
+		save()
+
+
+func _world() -> String:
+	var hold := get_node_or_null("/root/Stronghold")
+	return "joined" if hold != null and hold.get("net_role") == "client" else "own"
 
 
 func save() -> void:
@@ -74,8 +109,12 @@ func save() -> void:
 	_file.set_value("sound", "volume", volume)
 	_file.set_value("sound", "muted", muted)
 	_file.set_value("ui", "guide_hidden", guide_hidden)
-	_file.set_value("ui", "news_seen_id", news_seen_id)
+	_file.set_value("ui", "news_seen_id", int(_seen.own))
+	if _seen.has("joined"):
+		_file.set_value("coop", "news_seen_joined", int(_seen.joined))
 	_file.set_value("ui", "learned_chips", learned_chips.keys())
+	_file.set_value("coop", "player_name", player_name)
+	_file.set_value("coop", "last_host", last_host)
 	if _window_managed():
 		var window := get_window()
 		_file.set_value("window", "screen", window.current_screen)

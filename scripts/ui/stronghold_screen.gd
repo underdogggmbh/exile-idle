@@ -339,8 +339,9 @@ func _build_tile(plot: int, kind: String, main: bool = false) -> Button:
 	if blocks != null:
 		column.add_child(blocks)
 	var on_build := func() -> void:
-		if Stronghold.build(plot, kind).get("ok", false):
-			select("p%d" % plot)
+		Stronghold.when_done(Stronghold.build(plot, kind), func(result: Dictionary) -> void:
+			if result.get("ok", false):
+				select("p%d" % plot))
 	var tile := _tile(column, on_build, "PrimaryButton" if main else "")
 	tile.disabled = problem != ""
 	tile.tooltip_text = "%s\n%s\n%s" % [StrongholdRules.BUILDINGS[kind].text, StrongholdRules.effect_text(kind, 1),
@@ -1490,15 +1491,16 @@ func _try_orb(item: Dictionary, orb_item: Dictionary) -> void:
 func _use_orb(item_id: String, orb_id: String) -> void:
 	var orb_item: Dictionary = Stronghold.state.armory[orb_id]
 	var cell := Tiles.item_icon(orb_item)
-	var result := Stronghold.craft(item_id, orb_id)
-	if result.get("ok", false):
-		_last_said = str(result.result)
-		_last_orb_cell = cell
-		_last_power = [str(result.get("owner", "")), float(result.get("before", 0)), float(result.get("after", 0))]
-		_last_item = item_id
-		_flash_item = item_id
-		refresh()
-		_flash_item = ""
+	# In co-op on the joining PC the answer comes from the host a moment later.
+	Stronghold.when_done(Stronghold.craft(item_id, orb_id), func(result: Dictionary) -> void:
+		if result.get("ok", false):
+			_last_said = str(result.result)
+			_last_orb_cell = cell
+			_last_power = [str(result.get("owner", "")), float(result.get("before", 0)), float(result.get("after", 0))]
+			_last_item = item_id
+			_flash_item = item_id
+			refresh()
+			_flash_item = "")
 
 
 func _salvage_section(forge_level: int) -> void:

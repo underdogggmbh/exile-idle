@@ -45,6 +45,9 @@ func _ready() -> void:
 	_apply_volume()
 	Settings.sound_changed.connect(_apply_volume)
 	Stronghold.news_added.connect(func(entry: Dictionary) -> void:
+		# In co-op an item answers only on the PC whose player pressed Ctrl+B.
+		if entry.kind in ["item", "upgrade"] and str(entry.get("by", Stronghold.local_player)) != Stronghold.local_player:
+			return
 		if NEWS_SOUNDS.has(entry.kind):
 			play(NEWS_SOUNDS[entry.kind]))
 	ItemBridge.item_missed.connect(play.bind("miss"))
