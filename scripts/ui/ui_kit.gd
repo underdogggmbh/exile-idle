@@ -158,17 +158,19 @@ static func danger(text: String, on_press: Callable) -> Button:
 
 
 ## A button whose color carries the risk: green when the odds are good, plain when risky,
-## red when a loss is likely. chance is 0..1.
-static func risk_button(text: String, chance: float, on_press: Callable) -> Button:
-	if chance >= SAFE_CHANCE:
-		return primary(text, on_press)
-	if chance >= RISKY_CHANCE:
-		var b := button(text, on_press)
+## red with a skull when a loss is likely. chance is 0..1. parts (optional) make it a rich_button.
+static func risk_button(text: String, chance: float, on_press: Callable, parts: Array = []) -> Button:
+	var variation := "PrimaryButton" if chance >= SAFE_CHANCE else ("" if chance >= RISKY_CHANCE else "DangerButton")
+	var content: Array = parts if not parts.is_empty() else [text]
+	if variation == "DangerButton":
+		content = [Tiles.LOST] + content
+	var b := rich_button(content, on_press, variation) if not parts.is_empty() or variation == "DangerButton" \
+		else button(text, on_press, variation)
+	if variation == "":
 		b.tooltip_text = "Risky: about %d%% to win." % roundi(chance * 100.0)
-		return b
-	var d := danger(text, on_press)
-	d.tooltip_text = "A loss is likely: about %d%% to win." % roundi(chance * 100.0)
-	return d
+	elif variation == "DangerButton":
+		b.tooltip_text = "A loss is likely: about %d%% to win." % roundi(chance * 100.0)
+	return b
 
 
 ## A toggle button for tabs, filters and choices. Selected ones get gold text and a gold line.

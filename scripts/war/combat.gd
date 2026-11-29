@@ -255,6 +255,8 @@ static func _report(outcome: String, rounds: int, side_a: Array, side_b: Array) 
 	if not best.is_empty() and best.dealt > 0.0:
 		notes.append("%s did the most damage (%s)." % [_first_name(best.name), UiKit.short(best.dealt)])
 
+	# The same advice as numbers, so the report can show it as icons: [{"kind", "value", "element"}].
+	var advice: Array = []
 	var worst_kind := ""
 	for kind in taken_by_type:
 		if worst_kind == "" or taken_by_type[kind] > taken_by_type[worst_kind]:
@@ -268,11 +270,14 @@ static func _report(outcome: String, rounds: int, side_a: Array, side_b: Array) 
 			avg /= maxf(fighter_units.size(), 1.0)
 			if avg < 40.0 and not fighter_units.is_empty():
 				line += " Your %s resistance averages %d%%." % [worst_kind, roundi(avg)]
+				advice.append({"kind": "resist", "element": worst_kind, "value": roundi(avg)})
 		notes.append(line)
 	if attempts > 0.0 and hits / attempts < 0.75:
 		notes.append("Your attacks missed %d%% of the time against their evasion." % roundi((1.0 - hits / attempts) * 100.0))
+		advice.append({"kind": "miss", "value": roundi((1.0 - hits / attempts) * 100.0)})
 	if phys_raw > 0.0 and phys_after / phys_raw < 0.7:
 		notes.append("Their armour stopped %d%% of your physical damage. Elemental damage gets through." % roundi((1.0 - phys_after / phys_raw) * 100.0))
+		advice.append({"kind": "armour", "value": roundi((1.0 - phys_after / phys_raw) * 100.0)})
 	for f in fighter_units:
 		if f.life <= 0.0:
 			notes.append("%s went down in round %d." % [_first_name(f.name), f.down_round])
@@ -280,7 +285,7 @@ static func _report(outcome: String, rounds: int, side_a: Array, side_b: Array) 
 	return {
 		"outcome": outcome, "rounds": rounds, "fighters": fighters, "notes": notes,
 		"taken_by_type": taken_by_type, "enemies_left": enemies_left, "enemies_total": side_b.size(),
-		"walls": others,
+		"walls": others, "advice": advice,
 	}
 
 

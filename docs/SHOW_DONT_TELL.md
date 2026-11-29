@@ -27,6 +27,13 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   the tavern, library and infirmary when they wait for you; the keep gets the green arrow when its upgrade
   is worth doing. The world map draws skulls, the loot fill, padlocks, "?", scouting hourglasses, flags,
   tiers and warbands that tell their story; the guide beacon brackets the target plot or place.
+- **Wave 4a done:** C2 to C12, W1, W4, W5 (and D9, the late warning as a track). The Company tab is faces with
+  badges, power pills, the doll with upgrade arrows, the stat sheet as icons, attribute chips that are the
+  training toggles, perk cards, hover to compare, one-line armory rows with building icons and requirement
+  chips. The war table has the send bar (pips, time, food, Send by risk), icon enemies and damage shares,
+  faces in the warband. Reports store `enemies`, `killed`, `taken_by_type` and `advice` (Combat's advice as
+  numbers) and draw them; old reports keep their sentences. Tavern cards have faces, attribute bars, trait
+  arrows and price buttons. Words at rest on the Company tab: 197 before wave 0, 74 now.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

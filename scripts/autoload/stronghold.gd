@@ -1658,6 +1658,9 @@ func _resolve_raid() -> void:
 		"location_name": place.name, "outcome": "victory" if held else "defeat", "notes": notes, "fighters": lines,
 		"loot": loot, "lost": lost, "members": [], "at": state.clock, "read": false,
 	}
+	report.merge(_report_extras(result, place))
+	if not walls.is_empty():
+		report.walls_left = float(walls.life_left)
 	state.reports.push_front(report)
 	if state.reports.size() > MAX_REPORTS:
 		state.reports.resize(MAX_REPORTS)
@@ -2088,6 +2091,7 @@ func _finish_run(run_id: String) -> void:
 		"notes": result.notes, "fighters": lines, "loot": run.loot, "members": run.members,
 		"at": state.clock, "read": false,
 	}
+	report.merge(_report_extras(result, loc))
 	state.reports.push_front(report)
 	if state.reports.size() > MAX_REPORTS:
 		state.reports.resize(MAX_REPORTS)
@@ -2164,6 +2168,20 @@ func _add_captive() -> void:
 	state.tavern.pool.push_front(captive)
 	_news("%s was brought back as a captive and waits at the tavern. Cheap to hire." % captive.name, "info", {"tab": "Tavern"}, {},
 		[["icon", "tavern"], ["face", "captive", captive.name]])
+
+
+## What a report shows as pictures: the enemies (icons as [x, y], the first `killed` of them beaten), damage
+## taken by type, and the advice as numbers. Old reports lack these keys; the report card falls back to words.
+static func _report_extras(result: Dictionary, place: Dictionary) -> Dictionary:
+	var icons: Array = []
+	for pair in place.get("enemies", []):
+		var enemy: Dictionary = WorldRules.ENEMIES.get(pair[0], {})
+		for n in int(pair[1]):
+			if icons.size() < 12 and not enemy.is_empty():
+				icons.append([enemy.icon.x, enemy.icon.y])
+	var total := int(result.get("enemies_total", icons.size()))
+	return {"taken_by_type": result.get("taken_by_type", {}).duplicate(), "advice": result.get("advice", []).duplicate(true),
+		"enemies": icons, "killed": clampi(total - int(result.get("enemies_left", 0)), 0, icons.size())}
 
 
 ## An item's icon as a news part: gems by color, everything else by its cell.
