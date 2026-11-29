@@ -1,4 +1,4 @@
-# UX review: phases 1 and 2
+# UX review: phases 1 and 2 (review 2, phases 3 to 5, is at the end)
 
 Reviewed Nov 29 with the gamedev skills `game-ui-ux`, `godot-ui-control`, `game-feel`, `save-systems` and
 `godot-gdscript-headless-testing`.
@@ -178,3 +178,150 @@ and the attention strip from the start.
 
 Then a fresh eyes test: a new save, the first 15 minutes played without any explanation, every question written
 down. Best with someone who has not seen the game yet.
+
+# Review 2: phases 3, 4 and 5 (Nov 29)
+
+Three reviewers, one per phase, each on its own copy of the project at commit 7efcede. Each read the code,
+ran every suite, wrote probe scripts for edge cases and looked at screenshots at 1280x720 and 2560x1080.
+Numbers continue from the first review. [3], [4], [5] say which phase a finding comes from.
+
+Verdicts in short:
+- **Phase 3 (stronghold):** sound structure, every UI change goes through `apply()`, all suites pass. Two bugs
+  hurt at the LAN (hunger, stale screens). Pacing is flat at Outpost and nothing is left to spend on late.
+- **Phase 4 (forge, market, trophies, regions, expeditions):** hangs together, crafted items survive saves,
+  expeditions are handled everywhere. Upgrade numbers go wrong once trophies and banners exist, and orb
+  stacks count twice.
+- **Phase 5 (raids, walls, library):** the raid rules are fair and hold through saves and time away; nobody
+  dies. The newcomer is pushed to pay every raid, and the library can quietly make a fighter weaker and
+  matter more than gear.
+
+Checked and fine: catch-up never starts a raid, a raid on its way survives save and a 5 hour absence,
+crafted mods survive reloads, v6 and v7 migrations, splash and minion damage attribution, no divide by zero
+without fighters, no text under 14 px except map labels, no em dashes.
+
+## P1: will hurt at the LAN
+
+28. [3] **Hunger flickers and floods the news.** `_eat` sets hungry to false on every tick where no whole
+    provision is due, so the morale penalty never sticks, "Hungry!" flashes for a frame, and "The provisions
+    ran out" repeats every few minutes. After 8 hours away it was 35 of 36 news lines, pushing out raid
+    results (pillar 3). *Fix:* hungry = provisions are 0 and someone is home; news only on the change.
+29. [3] **Income alone never refreshes the screens.** `advance()` does not mark gold or production as a
+    change, so Build buttons stay greyed out after you can afford them, and "Builder free", "Stores full",
+    "Gold runs low" lag until the next run or tavern refresh. *Fix:* emit `changed` when affordability,
+    caps or attention ids change (checked once a game minute).
+30. [4] **Upgrade numbers ignore trophies and banners.** The "before" side includes the trophy hall bonus,
+    the "after" side does not. With two banners a neutral flask shows "-5% power" and a real +5% charm is
+    not flagged. *Fix:* pass the company bonus through `best_fit` and `with_item` everywhere.
+31. [4] **Orb stacks count again on every Ctrl+B.** Ctrl+B on a stack of 20 Chaos Orbs, then again after 15
+    seconds, gives 40. In PoE2 every pickup joins the same stack, so this happens naturally. *Fix:* remember
+    the last stack size per currency name and add only the increase, and say what was counted in the news.
+32. [4] **A unique on display counts as an upgrade.** "Equip best (1)" shows on every fighter, then fails, and
+    can skip the real upgrades. *Fix:* skip trophies in `upgrades_for` and `best_upgrade`.
+33. [5] **Every raid warning says "pay".** Even with "Safe: the walls hold in 100%", the strip shows two red
+    chips and the news bar a green "Pay 100 gold". A glancing friend pays every time, so raids become a tax.
+    *Fix:* store the hold chance on the raid, put the verdict in the chip ("Raiders in 45m: walls hold"),
+    and offer Pay only when the walls would likely fall.
+34. [5] **Teaching the same skill again can lower it.** Cutting a level 3 uncut gem into the Lightning Arrow a
+    fighter has at level 8 sets it to 3, with no question asked. *Fix:* same name keeps the higher level;
+    leave the current skill out of the cut list.
+
+## P2: fix before Dec 11
+
+35. [3] **Guide dead end when every plot is taken.** "Build a library" links to an empty plot that does not
+    exist; in the sim the guide sat on it from hour 6 to 30 and hid the later goals. *Fix:* say how to free a
+    plot (tear down, or upgrade the keep), or skip the goal until a plot opens.
+36. [3] **Several green buttons.** Every build card's Build is primary, and "Treat with a flask" is green next
+    to Equip. *Fix:* green only on the guide's pick or the first affordable one.
+37. [3] **Refunds vanish when the stores are full.** Cancel and tear down refund through the storage cap, so
+    "get back everything" can silently lose 20 timber. *Fix:* refund past the cap, or say what will not fit.
+38. [3][4] **Tearing down the trophy hall strands the uniques on display.** They stay marked as trophies:
+    cannot be worn, sold or taken down. *Fix:* clear the flags on tear down.
+39. [3] **Bad news chips can hide behind good ones.** Only 3 chips show, in a fixed order, so "No food" fell
+    behind "reports" and "upgrades". *Fix:* sort by tone (bad, warn, good, info) before cutting.
+40. [3] **Heal time ignores the infirmary bed.** Shows 60 minutes, heals in 40 (pillar 2). *Fix:* divide by bed
+    speed for patients in a bed.
+41. [3][5] **Pacing.** Outpost lasts from hour 0.7 to 11.6 with no new building from hour 6 to 12; late gold and
+    stores pile up with nothing to buy. With the library in the sim the Fortress slips to hour 28.9 and the
+    weekend check fails. *Fix:* add the library, market and report reading to the sim, then tune the Castle
+    and walls costs, and add a late gold sink.
+42. [4] **Stack value goes stale.** A stack of 4 Exalted Orbs sells for the price of 1 until the next load.
+    *Fix:* recompute the value after a merge and after an orb is used.
+43. [4] **PoE2-corrupted items can be crafted.** Only the forge's own corruption is checked. *Fix:* also check
+    "Corrupted" in the item's flags.
+44. [4] **The flask trophy bonus never applies.** Wounds are rolled without the company bonus (runs and, copied
+    in phase 5, defense). *Fix:* pass the company bonus.
+45. [4] **The expedition Send button is below the fold.** Mod lines, loot and enemies come first, at 720p and
+    at 2560x1080. *Fix:* odds, warband and Send under the title; mods in one summary line with a tooltip.
+46. [4] **The market is a click grind and can be gamed a little.** One lot of 10 per click; iron swings give a
+    small profit loop, and provisions can be bought at the kitchen and sold dearer. *Fix:* "x10" and "what
+    the next build needs" buttons, a narrower swing, provisions sell price under the kitchen price.
+47. [5] **Library spells matter more than gear.** Fireball 15 on an unarmed fighter matches the sample gear,
+    and a learned spell replaces a better wand skill without warning (72 to 59 damage per second). *Fix:* use
+    the higher of the wand's and the gem's level, full spell damage only with a caster weapon, and show the
+    power change on every library button.
+48. [5] **Tribute follows the raiders' tier, not what is at risk.** Early it costs more than losing (100 gold
+    against about 40), late it is a bargain (100 against 175 gold and 570 stores). *Fix:* about 40% of the
+    expected loss, with a small floor.
+49. [5] **Engraving offers supports that do nothing.** "Minions" on Lightning Arrow is accepted and wasted.
+    *Fix:* offer only effects the skill can use.
+50. [5] **"Raid" means two things.** "2 ready to raid" sits next to "Raid: defend or pay". *Fix:* raids are your
+    warbands; the other is "raiders" or an attack ("Raiders coming", report word "Defended").
+51. [5] **Anger for a place that no longer exists crashes.** Renaming a place would break saves. *Fix:* drop
+    unknown keys in `_normalize`, guard `raid_place`.
+52. [5] **The library is slow to use.** Identical uncut gems do not stack, the "gems for the library" chip never
+    clears even when nothing is usable, and a cut takes 5 clicks. *Fix:* stack uncut gems by name, show the
+    chip only for usable gems, give gem arrivals a news action ("Level Jarl's Unearth to 8").
+53. [5] **A broken skill shows only by color.** Swapping weapons breaks a skill without news, the Skill row only
+    turns orange, and a greyed "Teach" hides its reason in a tooltip. *Fix:* "Lightning Arrow 8 (needs a bow)"
+    in the row, the reason as a line under disabled buttons.
+
+## P3: nice to have
+
+54. [3] "Builder free" nags for hours while you save for the keep: only when the keep or an empty plot is
+    affordable, or info tone without the pop.
+55. [3] Locked kinds fill the build list: one line, "Opens at Outpost: forge, library, market".
+56. [3] Map labels are 13.8 px at 1280x720: scale the label size with the map.
+57. [3] Wording: "Needs the keep at level 2" without the stage name; "+0, eaten 4.5 per hour"; "1 idle
+    workers"; tear down says "half" without numbers; upgrade news does not say what changed; "Put to work"
+    without a free slot does not say the worker will idle.
+58. [3] At 2560x1080 the upgrade button stretches to 1400 px: cap the panel or button width.
+59. [4] Region 2 is easier than its gate: Redcliff (tier 7) 0%, but four Marches places 100%. Win chances are
+    almost always 0 or 100%, so "Fair" and "Risky" rarely show.
+60. [4] A craft does not show what it did for the fighter: add the power change and "Equip on X".
+61. [4] Words: "(forge 2)" means "needs forge level 2"; a waystone reads "tier 15" on its chip and
+    "Expedition tier 13" below; the war table text does not mention the Marches and expeditions; no guide
+    goal for the market, the trophy hall or a first orb.
+62. [4] "Expedition ready" shows when no warband can go; Precursor Tablets count as waystones ("tier 0").
+63. [4] Salvage with a full iron store destroys the item for 0 iron; Chaos and Annulment on a worn rare have
+    no confirm.
+64. [4] Waystone property lines ("Monster Pack Size", "Item Quantity") are ignored; check real 1.0 waystones on
+    Dec 11 so nothing counts twice.
+65. [4] The world map redraws every frame while any run is out, even one it does not draw (pillar 1).
+66. [5] Hold chances are almost always 0 or 100%; once stone walls stand, raids from the place you farm are
+    free loot. Consider raiders from the strongest angry place, or scale their size.
+67. [5] The war table's "back too late to defend" warning shows even when the walls hold alone.
+68. [5] Old "Pay" buttons in the news feed come alive for a later raid with a different price.
+69. [5] Text: "1 Skeleton fight in front"; the Herald says "more" but is "increased"; the defense report's
+    "most damage taken" leaves out the walls; the Pay chip says "or pay" when you cannot afford it.
+70. [5] Gem reading: "ice" matches "Practiced", "Chain" vs "Chaining", weapon tags in the tag line. Check
+    with real copies on Dec 11 and match tags by prefix.
+71. [5] The raid sound is the "nothing copied" sample pitched down: use a different sample.
+72. [5] Cutting a spirit gem into Herald of Ash at level 10 replaces the only skill for +15%: the power change
+    on the button (47) would show it.
+
+## Missing tests
+
+- Hunger stays on while provisions are 0, one news per episode, catch-up does not flood the news.
+- Income alone enables a Build button and adds "Builder free".
+- Refunds with full stores; tear down of the trophy hall frees its trophies.
+- Attention order puts bad before good; heal time for patients in a bed.
+- Guide build goals with no free plot; the economy sim with the library, the market and reports.
+- `best_fit` with the company bonus; trophies never count as upgrades.
+- The same currency stack pressed twice; stack value after a merge and after use.
+- Crafting refused for PoE2-corrupted items; Vaal, Divine, Annulment and Essence results.
+- An expedition saved and loaded mid-run; a castle win raises its banner.
+- Anger crossing the limit during catch-up starts the raid on the first live tick; a warband back in the
+  same tick defends.
+- A same-name teach or cut never lowers the level; engraving offers only useful effects; a wand plus a
+  library spell never drops power silently.
+- Tribute price against the loss; old tribute buttons stay dead; unknown anger keys are dropped on load.
