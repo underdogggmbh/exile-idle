@@ -85,17 +85,31 @@ static func quiet_reason(state: Dictionary) -> String:
 
 
 ## The raiders as a place Dictionary, so enemy_group, scout_report and difficulty work on it.
-static func raid_place(source_id: String) -> Dictionary:
+## strongest: the highest tier you have taken. Raiders come at least one tier under it, so attacks from a
+## place you farm keep pace with the company instead of becoming free loot.
+static func raid_place(source_id: String, strongest: int = 0) -> Dictionary:
 	if not WorldRules.LOCATIONS.has(source_id):
 		return {}
 	var loc: Dictionary = WorldRules.LOCATIONS[source_id]
-	var tier := int(loc.tier)
+	var tier := maxi(int(loc.tier), strongest - 1)
+	var text := "They want back what you took from %s." % loc.name
+	if tier > int(loc.tier):
+		text += " Word of your strength spread, so they came in force."
 	return {
 		"id": "raid_" + source_id, "name": "Raiders from %s" % loc.name, "kind": "raid", "tier": tier,
 		"enemies": loc.enemies.duplicate(true), "loot": {"gold": 12 * tier, "iron": 3 * tier}, "captive": 0.0,
 		"travel": 0, "region": loc.get("region", "borderlands"), "source": source_id,
-		"text": "They want back what you took from %s." % loc.name,
+		"text": text,
 	}
+
+
+## The highest tier of any place on the map you have taken.
+static func strongest_taken(state: Dictionary) -> int:
+	var best := 0
+	for location_id in state.world:
+		if int(state.world[location_id].beaten) > 0 and WorldRules.LOCATIONS.has(location_id):
+			best = maxi(best, int(WorldRules.LOCATIONS[location_id].tier))
+	return best
 
 
 ## What a lost attack would take right now, in gold (stores count half a gold each).

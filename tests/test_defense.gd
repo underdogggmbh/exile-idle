@@ -34,6 +34,9 @@ func _walls_and_warnings() -> void:
 	var place := RaidRules.raid_place("hideout")
 	check("raiders are named after the place", place.name, "Raiders from Bandit Hideout")
 	check("they fight like the place", WorldRules.enemy_group(place).size(), 6)
+	check("raiders keep pace with the company", int(RaidRules.raid_place("hideout", 8).tier), 7)
+	check("and say so", RaidRules.raid_place("hideout", 8).text.contains("in force"), true)
+	check("but never come weaker than their place", int(RaidRules.raid_place("hideout", 2).tier), 4)
 	check("tribute has a floor by tier", RaidRules.tribute(s, place), 50)
 	s.gold = 5000.0
 	check("and follows what a loss would cost", RaidRules.tribute(s, place), roundi(0.4 * RaidRules.expected_loss(s)))

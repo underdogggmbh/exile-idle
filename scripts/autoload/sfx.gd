@@ -8,8 +8,8 @@ const SOUNDS := {
 	"item": ["res://assets/kenney/interface-sounds/confirmation_001.ogg", -5.0, 1],
 	"upgrade": ["res://assets/kenney/interface-sounds/confirmation_002.ogg", -2.0, 2],
 	"miss": ["res://assets/kenney/interface-sounds/question_004.ogg", -7.0, 1],
-	# Raiders on their way: the question blip, lower and a bit louder, so it never sounds like a missed Ctrl+B.
-	"warn": ["res://assets/kenney/interface-sounds/question_004.ogg", -3.0, 5, 0.62],
+	# Raiders on their way: two soft falling bells, unlike any other sound in the game.
+	"warn": ["res://assets/sounds/raid_warning.ogg", 0.0, 5],
 	"level": ["res://assets/kenney/music-jingles/jingles_STEEL10.ogg", -6.0, 3],
 	"loss": ["res://assets/kenney/music-jingles/jingles_PIZZA01.ogg", -6.0, 4],
 	"win": ["res://assets/kenney/music-jingles/jingles_PIZZA02.ogg", -5.0, 4],

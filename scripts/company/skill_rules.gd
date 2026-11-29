@@ -99,7 +99,7 @@ static func gem_info(item: Dictionary) -> Dictionary:
 			kind = "uncut_spirit"
 		return {"kind": kind, "name": item_name, "level": maxi(level, 1), "tags": [], "tier": maxi(tier, clampi(level, 1, 3))}
 	var tags := gem_tags(item)
-	if item_class.contains("Support") or "Support" in tags:
+	if item_class.contains("Support") or has_tag(tags, "Support"):
 		return {"kind": "support", "name": item_name, "level": maxi(level, 1), "tags": tags, "tier": maxi(tier, 1)}
 	return {"kind": "skill", "name": item_name, "level": clampi(maxi(level, 1), 1, MAX_LEVEL), "tags": tags, "tier": 1}
 
@@ -130,34 +130,45 @@ static func _tier_of(item_name: String) -> int:
 
 ## The support effect a cut support gem gives, from its name and tags.
 static func support_effect(gem: Dictionary) -> String:
-	var words := (str(gem.name) + " " + " ".join(PackedStringArray(gem.get("tags", [])))).to_lower()
+	# Words are matched at the start of a word, so "ice" finds "Ice Bite" but not "Practiced".
+	var words := " %s " % RegEx.create_from_string("[^a-z]+").sub(
+		(str(gem.name) + " " + " ".join(PackedStringArray(gem.get("tags", [])))).to_lower(), " ", true)
 	for effect in SUPPORTS:
 		for word in SUPPORTS[effect].words:
-			if words.contains(word):
+			if words.contains(" " + word):
 				return effect
 	return "damage"
+
+
+## A gem tag check that also accepts longer forms ("Chain" matches "Chaining", "Bow" matches "Bows").
+static func has_tag(tags: Array, tag: String) -> bool:
+	for t in tags:
+		if str(t).begins_with(tag):
+			return true
+	return false
 
 
 # --- What a skill does ------------------------------------------------------------
 
 static func kind_of(skill: Dictionary) -> String:
 	var tags: Array = skill.get("tags", [])
-	if "Spell" in tags:
+	if has_tag(tags, "Spell"):
 		return "spell"
-	if "Attack" in tags:
+	if has_tag(tags, "Attack"):
 		return "attack"
-	if "Minion" in tags:
+	if has_tag(tags, "Minion"):
 		return "minion"
 	for tag in BUFF_TAGS:
-		if tag in tags:
+		if has_tag(tags, tag):
 			return "buff"
 	return "attack"
 
 
 static func element_of(skill: Dictionary) -> String:
 	for tag in skill.get("tags", []):
-		if ELEMENT_TAGS.has(tag):
-			return ELEMENT_TAGS[tag]
+		for element in ELEMENT_TAGS:
+			if str(tag).begins_with(element):
+				return ELEMENT_TAGS[element]
 	return FighterStats.skill_element(str(skill.get("name", "")))
 
 
@@ -165,16 +176,16 @@ static func element_of(skill: Dictionary) -> String:
 ## weapon_class is "" when unarmed. role is the weapon's role ("melee", "ranged", "caster").
 static func problem(skill: Dictionary, weapon_class: String, role: String) -> String:
 	var tags: Array = skill.get("tags", [])
-	if not "Attack" in tags:
+	if not has_tag(tags, "Attack"):
 		return ""
 	for tag in WEAPON_TAGS:
-		if tag in tags and tag != "Shield":
+		if has_tag(tags, tag) and tag != "Shield":
 			if weapon_class in WEAPON_TAGS[tag]:
 				return ""
 			return "Needs a %s." % tag.to_lower()
-	if "Melee" in tags and role != "melee":
+	if has_tag(tags, "Melee") and role != "melee":
 		return "Needs a melee weapon."
-	if "Projectile" in tags and role == "melee" and not "Melee" in tags:
+	if has_tag(tags, "Projectile") and role == "melee" and not has_tag(tags, "Melee"):
 		return "Needs a ranged weapon."
 	return ""
 
@@ -198,10 +209,10 @@ static func effects(skill: Dictionary) -> Dictionary:
 			if out.element in ["fire", "cold", "lightning"]:
 				out.buff["inc_" + str(out.element)] = 5.0 + level
 	for tag in AREA_TAGS:
-		if tag in tags:
+		if has_tag(tags, tag):
 			out.splash = 1
 			break
-	if "Minion" in tags:
+	if has_tag(tags, "Minion"):
 		out.minions = clampi(1 + level / 8, 1, 3)
 	for support in skill.get("supports", []):
 		var effect: String = support.get("effect", "damage")
@@ -234,7 +245,7 @@ static func effects(skill: Dictionary) -> Dictionary:
 static func useful_supports(skill: Dictionary) -> Array:
 	var out: Array = []
 	for effect in SUPPORTS:
-		if effect == "minion" and not "Minion" in skill.get("tags", []):
+		if effect == "minion" and not has_tag(skill.get("tags", []), "Minion"):
 			continue
 		out.append(effect)
 	return out

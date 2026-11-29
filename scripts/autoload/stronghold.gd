@@ -698,7 +698,9 @@ func attention() -> Array:
 	if not state.raid.incoming.is_empty():
 		var incoming: Dictionary = state.raid.incoming
 		var holds := float(incoming.get("hold", 0.0)) >= RaidRules.HOLD_ENOUGH
-		out.append({"id": "raid", "text": "Raiders coming: walls hold" if holds else "Raiders coming: defend or pay",
+		var can_pay: bool = state.gold >= int(incoming.tribute)
+		out.append({"id": "raid", "text": "Raiders coming: walls hold" if holds else (
+			"Raiders coming: defend or pay" if can_pay else "Raiders coming: walls may fall"),
 			"tone": "good" if holds else "bad", "count": 0 if holds else 1, "tab": "Stronghold",
 			"link": {"tab": "Stronghold", "building": "walls"},
 			"tip": "%s are on their way. %s" % [incoming.place.name, "The walls and the fighters at home should hold them."
@@ -1484,11 +1486,13 @@ func defenders() -> Array:
 
 
 ## Share of fights the stronghold would hold against the raiders on their way, with who is home now.
-func hold_chance() -> float:
+## without: fighter ids to leave out (a warband about to leave).
+func hold_chance(without: Array = []) -> float:
 	var incoming: Dictionary = state.raid.incoming
 	if incoming.is_empty():
 		return 1.0
-	var band := RaidRules.defender_members(defenders(), stats_of)
+	var home := defenders().filter(func(f: Dictionary) -> bool: return not f.id in without)
+	var band := RaidRules.defender_members(home, stats_of)
 	return RaidRules.hold_chance(band, RaidRules.wall_unit(state), WorldRules.enemy_group(incoming.place))
 
 
@@ -1520,7 +1524,7 @@ func _raid_tick(seconds: float) -> bool:
 
 
 func _start_raid(source_id: String) -> void:
-	var place := RaidRules.raid_place(source_id)
+	var place := RaidRules.raid_place(source_id, RaidRules.strongest_taken(state))
 	if place.is_empty():
 		state.raid.threat.erase(source_id)
 		return

@@ -38,6 +38,9 @@ func _reading_gems() -> void:
 	check("Brutality adds physical damage", SkillRules.support_effect(brutality), "physical")
 	check("roman numerals are the tier", brutality.tier, 2)
 	check("a sword is not a gem", SkillRules.gem_info({"item_class": "One Hand Swords"}).is_empty(), true)
+	check("\"ice\" does not match inside a word", SkillRules.support_effect({"name": "Practiced Combo", "tags": ["Support"]}), "damage")
+	check("but matches at a word start", SkillRules.support_effect({"name": "Ice Bite", "tags": ["Support"]}), "cold")
+	check("tags match longer forms", SkillRules.effects({"name": "X", "tags": ["Attack", "Chaining"], "level": 1}).splash, 1)
 
 	var arrow := SkillRules.gem_info(guess["Lightning Arrow"])
 	check("bow skills need a bow", SkillRules.problem(arrow, "One Hand Maces", "melee"), "Needs a bow.")

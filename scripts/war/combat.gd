@@ -227,6 +227,8 @@ static func _report(outcome: String, rounds: int, side_a: Array, side_b: Array) 
 		elif unit.kind == "wall":
 			others = {"name": unit.name, "down": unit.life <= 0.0, "down_round": unit.down_round,
 				"life_left": maxf(unit.life, 0.0) / unit.max_life, "dealt": roundi(unit.dealt)}
+			for kind in unit.taken_by_type:
+				taken_by_type[kind] = taken_by_type.get(kind, 0.0) + unit.taken_by_type[kind]
 	for f in fighter_units:
 		fighters.append({
 			"id": f.id, "name": f.name, "dealt": roundi(f.dealt), "taken": roundi(f.taken), "kills": f.kills,

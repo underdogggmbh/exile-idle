@@ -304,11 +304,15 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 	var incoming: Dictionary = Stronghold.state.raid.incoming
 	if not incoming.is_empty():
 		var left: float = float(incoming.arrive) - Stronghold.state.clock
-		if minutes * 60.0 > left and float(incoming.get("hold", 0.0)) < RaidRules.HOLD_ENOUGH + 0.25:
-			var late := UiKit.label("Raiders reach the walls in %s. This warband is back after that and cannot help defend." % UiKit.duration(left),
-				UiKit.SMALL, Tiles.WARN)
-			late.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_body.add_child(late)
+		if minutes * 60.0 > left:
+			# Only worth a warning when the walls would hold with them home, but not without them.
+			var ids: Array = members.map(func(m: Dictionary) -> String: return m.id)
+			var without := Stronghold.hold_chance(ids)
+			if without < RaidRules.HOLD_ENOUGH:
+				var late := UiKit.label("Raiders reach the walls in %s and this warband is back later. Without them the walls hold in only %d%% of fights." % [
+					UiKit.duration(left), roundi(without * 100.0)], UiKit.SMALL, Tiles.WARN)
+				late.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				_body.add_child(late)
 	var full: bool = Stronghold.state.runs.size() >= StrongholdRules.warbands(Stronghold.state)
 	var send := UiKit.primary(send_text % UiKit.plural(members.size(), "fighter"), func() -> void:
 		if send_call.call(_members()):
