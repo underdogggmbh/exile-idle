@@ -1,0 +1,16 @@
+# Godot 4 cache and generated files
+.godot/
+/android/
+
+# Export output
+/build/
+
+# Raw Kenney downloads (zips and full unpacked packs).
+# Only the sprites we actually use get copied into assets/kenney/.
+assets/_incoming/*
+!assets/_incoming/.gitkeep
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini
