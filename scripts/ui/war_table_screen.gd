@@ -272,8 +272,18 @@ func _build_place() -> void:
 	if loc.captive > 0.0:
 		loot_row.add_child(UiKit.icon(Tiles.PERSON, 18, "A win can bring back a captive.", Tiles.TEXT_DIM))
 
+	# Warbands out here now: when they are back, and whether they keep going. Warbands that keep going somewhere
+	# else can be sent on here from their next trip, so a better place never waits for them to come home.
+	for run in Stronghold.state.runs.values():
+		if run.location == selected:
+			_body.add_child(_run_row(run))
+	if not loc.get("once", false):
+		for run in Stronghold.state.runs.values():
+			if run.location != selected and run.get("repeat", false) and WorldRules.LOCATIONS.has(run.location):
+				_body.add_child(_here_next_row(run))
 	_build_warband(selected, place.scouted, "Send %%s to %s" % loc.name, func(members: Array) -> bool:
-		return Stronghold.send_run(selected, members).get("ok", false))
+		return Stronghold.send_run(selected, members, Settings.keep_going and not loc.get("once", false)).get("ok", false),
+		not loc.get("once", false))
 	if place.scouted:
 		_build_enemy_info(selected, false)
 
@@ -355,7 +365,8 @@ func _band_resists(location: Variant) -> Dictionary:
 
 ## The warband picker, the odds, and the send button. send_text has a %s for "3 fighters".
 ## send_call takes the members and returns true when they left.
-func _build_warband(location: Variant, scouted: bool, send_text: String, send_call: Callable) -> void:
+## repeatable: a map place a warband can keep going to; the send bar shows the Keep going toggle.
+func _build_warband(location: Variant, scouted: bool, send_text: String, send_call: Callable, repeatable: bool = false) -> void:
 	for fighter_id in _chosen.keys():
 		if not Stronghold.is_available(fighter_id):
 			_chosen.erase(fighter_id)
@@ -415,6 +426,8 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
 	info.add_child(spacer)
+	if repeatable:
+		info.add_child(_keep_going_toggle())
 	info.add_child(UiKit.icon_text(Tiles.TIME, UiKit.duration(minutes * 60.0), Tiles.TEXT, 18, UiKit.BODY,
 		"Back in %s." % UiKit.duration(minutes * 60.0), Tiles.GOLD))
 	var food_box := UiKit.icon_text(Tiles.PROVISIONS, str(food), Tiles.TEXT if enough_food else Tiles.BAD, 18, UiKit.BODY,
@@ -460,6 +473,90 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 		UiKit.tip(busy, send.tooltip_text)
 		_footer.add_child(busy)
 	_footer.add_child(send)
+
+
+## Keep going: on, the warband goes back by itself after each win, until a fight goes wrong, someone is too hurt,
+## the food runs out or raiders need them home. The choice is remembered on this PC.
+func _keep_going_toggle() -> Button:
+	var b := UiKit.rich_button([UiKit.loop(18, Tiles.GOLD if Settings.keep_going else Tiles.TEXT_DIM), "Keep going"],
+		func() -> void:
+			Settings.set_keep_going(not Settings.keep_going)
+			refresh(), "" if Settings.keep_going else "QuietButton")
+	if Settings.keep_going:
+		UiKit.outline(b)
+	b.tooltip_text = ("On: after each win they go back by themselves, so they keep raiding while you play PoE2. They "
+		+ "come home when a fight goes wrong, someone is too hurt, the food runs out or raiders need them.\nClick to turn it off.") \
+		if Settings.keep_going else "Off: they come home after one trip.\nClick to turn it on."
+	b.size_flags_vertical = SIZE_SHRINK_CENTER
+	return b
+
+
+## A warband that is out: who, back in how long, and Keep going or Stop.
+func _run_row(run: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(UiKit.icon(Tiles.WARBAND, 20, "", Tiles.GOLD))
+	for m in run.members:
+		var f: Dictionary = Stronghold.fighter(m.id)
+		if not f.is_empty():
+			row.add_child(UiKit.portrait(f, 24))
+	row.add_child(UiKit.icon_text(Tiles.TIME, UiKit.duration(float(run.end) - Stronghold.state.clock), Tiles.TEXT, 16, UiKit.BODY,
+		"Back in %s." % UiKit.duration(float(run.end) - Stronghold.state.clock), Tiles.GOLD))
+	row.add_child(keep_going_control(run))
+	return row
+
+
+## A warband that keeps going elsewhere: where it is, and Here next (or Stay there when it is already coming).
+func _here_next_row(run: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(UiKit.loop(18, Tiles.TEXT_DIM))
+	for m in run.members:
+		var f: Dictionary = Stronghold.fighter(m.id)
+		if not f.is_empty():
+			row.add_child(UiKit.portrait(f, 24))
+	var there: String = WorldRules.LOCATIONS[run.location].name
+	row.add_child(UiKit.label("at %s" % there, UiKit.SMALL, Tiles.TEXT_DIM))
+	var run_id: String = run.id
+	var here := selected
+	if run.get("next", "") == selected:
+		row.add_child(UiKit.icon_text(Tiles.BEACON_ARROW, "Coming here next", Tiles.GOLD, 16, UiKit.SMALL, "", Tiles.GOLD))
+		var stay := UiKit.quiet("Stay there", func() -> void: Stronghold.keep_going(run_id, true, run.location))
+		stay.tooltip_text = "Keep raiding %s instead." % there
+		row.add_child(stay)
+	else:
+		var diff := Stronghold.difficulty(selected, run.get("roster", run.members))
+		var go := UiKit.rich_button([UiKit.danger_skulls(diff.word, 14), "Here next"],
+			func() -> void: Stronghold.keep_going(run_id, true, here), "QuietButton")
+		go.tooltip_text = "After their trip to %s they come here instead, and keep going here. Looks %s for them." % [
+			there, diff.word.to_lower()]
+		row.add_child(go)
+	return row
+
+
+## For a warband that is out: the loop and Stop while it keeps going, Keep going while it comes home after this
+## trip. Empty for places it cannot go back to.
+static func keep_going_control(run: Dictionary) -> Control:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	var location: String = run.get("location", "")
+	if not WorldRules.LOCATIONS.has(location) or WorldRules.LOCATIONS[location].get("once", false):
+		return box
+	var run_id: String = run.id
+	if run.get("repeat", false):
+		var wins := int(run.get("streak", {}).get("wins", 0))
+		box.add_child(UiKit.loop(18))
+		if wins > 0:
+			box.add_child(UiKit.label("x%d" % wins, UiKit.SMALL, Tiles.GOLD))
+		var stop := UiKit.quiet("Stop", func() -> void: UiKit.hold().keep_going(run_id, false))
+		stop.tooltip_text = "They keep going after each win. Stop: they come home after this trip."
+		box.add_child(stop)
+		UiKit.tip(box, "Keeps going: %s so far." % UiKit.plural(wins, "win in a row") if wins > 0 else "Keeps going after each win.")
+	else:
+		var go := UiKit.quiet("Keep going", func() -> void: UiKit.hold().keep_going(run_id, true))
+		go.tooltip_text = "They come home after this trip. Keep going: they go back by themselves after each win."
+		box.add_child(go)
+	return box
 
 
 ## The formation board: who stays home (greyed with an hourglass or a broken heart when they cannot go), then

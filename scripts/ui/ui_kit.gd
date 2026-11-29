@@ -339,6 +339,11 @@ static func delta(before: float, after: float, absolute: bool = false, font_size
 
 
 ## Pips: filled = done or reached, hollow = left, half = in progress.
+## The keep going mark: a loop with an arrowhead.
+static func loop(pixels: int = 18, color: Color = Tiles.GOLD) -> Glyph:
+	return Glyph.make("loop", Vector2(pixels, pixels), {"color": color})
+
+
 static func pips(filled: int, total: int, color: Color = Tiles.GOLD, half: int = -1, pip: float = 10.0) -> Glyph:
 	return Glyph.make("pips", Vector2(Glyph.pips_width(total, pip), pip + 2.0),
 		{"filled": filled, "total": total, "color": color, "half": half, "pip": pip})

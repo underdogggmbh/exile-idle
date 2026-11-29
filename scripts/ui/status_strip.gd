@@ -143,6 +143,10 @@ func _build_runs() -> void:
 		if not b.build.is_empty():
 			timers.append({"id": building_id, "kind": "build", "start": float(b.build.get("start", b.build.end)), "end": float(b.build.end)})
 	timers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.end < b.end)
+	# The planned build waits at the end: it has no time yet, only how much of its price is there.
+	var planned: Dictionary = Stronghold.state.get("plan", {})
+	if not planned.is_empty() and Stronghold.state.buildings.has(planned.building):
+		timers.append({"id": "plan", "kind": "plan", "start": 0.0, "end": INF})
 	for i in mini(timers.size(), MAX_TIMERS):
 		var timer: Dictionary = timers[i]
 		var pill: Pill
@@ -163,6 +167,20 @@ func _build_runs() -> void:
 				link = {"tab": "War Table", "expeditions": true}
 			pill = UiKit.pill(Tiles.WARBAND, "", "gold", func() -> void: navigate.emit(link), 0.0, false, Tiles.GOLD)
 			pill.tooltip_text = "%d fighters raiding %s." % [run.members.size(), where]
+			if run.get("repeat", false):
+				pill.tooltip_text += " They keep going after each win (%s so far)." % UiKit.plural(
+					int(run.get("streak", {}).get("wins", 0)), "win")
+		elif timer.kind == "plan":
+			var pb: Dictionary = Stronghold.state.buildings[planned.building]
+			var price := StrongholdRules.cost(pb.kind, int(pb.level) + 1)
+			var wait := StrongholdRules.minutes_to_afford(Stronghold.state, price)
+			pill = UiKit.pill(StrongholdRules.icon(pb.kind, int(pb.level) + 1), "", "gold",
+				func() -> void: navigate.emit({"tab": "Stronghold", "building": planned.building}), _have_share(price), true)
+			pill.tooltip_text = "Planned: the %s, level %d. It starts by itself when a builder is free and the stores have enough%s." % [
+				StrongholdRules.building_name(pb.kind).to_lower(), int(pb.level) + 1,
+				" (about %s)" % UiKit.duration(wait * 60.0) if wait > 0.0 and wait < INF else ""]
+			_runs_box.add_child(pill)
+			continue
 		else:
 			var b: Dictionary = Stronghold.state.buildings[timer.id]
 			var what := StrongholdRules.building_name(b.kind)
@@ -177,6 +195,15 @@ func _build_runs() -> void:
 			rest.append("%s in %s" % [timers[i].kind, UiKit.duration(float(timers[i].end) - Stronghold.state.clock)])
 		_runs_box.add_child(UiKit.tip(UiKit.label("+%d" % (timers.size() - MAX_TIMERS), UiKit.SMALL, Tiles.TEXT_DIM), "\n".join(rest)))
 	_tick()
+
+
+## How much of a price the stores hold now, 0 to 1 (the least covered part counts).
+static func _have_share(price: Dictionary) -> float:
+	var share := 1.0
+	for key in price:
+		var have: float = float(Stronghold.state.gold) if key == "gold" else float(Stronghold.state.resources.get(key, 0))
+		share = minf(share, have / maxf(float(price[key]), 1.0))
+	return clampf(share, 0.0, 1.0)
 
 
 ## Once a second: the time on each pill and how far its bar has filled.

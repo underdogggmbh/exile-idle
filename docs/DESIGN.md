@@ -36,6 +36,40 @@ sees it for the first time at the LAN. Every screen is checked against these pil
 LAN party **Saturday Dec 12 to Monday Dec 14, 2026**, about 30 hours of play. PoE2 1.0 launches Dec 11 (PST).
 Build deadline: Dec 11.
 
+## Pace: built around PoE2
+
+PoE2 gets about 90% of the attention. This game is built for a look every 10 to 30 minutes (after a map, in
+town, on a loading screen) of about 30 seconds and a few clicks, and it must not punish an hour in a map or a
+long boss fight. Three helpers make the company work while nobody watches:
+
+- **Warbands keep going** (on by default; the toggle sits on the war table's send bar). After each win they go
+  back by themselves, and come home only when something needs the player: the fight went wrong, someone is too
+  hurt to go without them (the wounded heal at home and rejoin by themselves), the food ran out, or raiders are
+  coming that the walls may not hold. **Stop** (news bar, war table, company) brings them home after the trip;
+  **Here next** on another place sends them there from their next trip on.
+- **Gear for fighters who are out.** Their fight is already decided, so a change counts from the next one. A
+  Ctrl+B upgrade never waits for a warband to come home.
+- **Plan it.** A building's next level that the stores or the builders cannot start yet starts by itself
+  later. The guide treats a planned upgrade as done.
+
+And it stays quiet. A routine win of a warband that keeps going files its own report and updates one news
+line per streak, without a sound or a flash. Sounds that come from time passing play at most once per five
+minutes per family (wins, growth, finished buildings); a healed fighter and returning scouts stay silent.
+The player's own Ctrl+B answers, the raid bells and real trouble always sound.
+
+Measured with a simulated player over 30 hours from the real start (`tests/test_pace.gd`, three runs each):
+
+| Looks every | Fortress at | Company out raiding | Places taken | Clicks per look | Sounds per hour |
+|---|---|---|---|---|---|
+| 5 minutes | hour 18.5 | 72% | 7.7 | 0.9 | 4.5 |
+| 15 minutes | hour 19.0 | 75% | 7.7 | 1.8 | 4.5 |
+| 30 minutes | hour 18.8 | 71% | 8.0 | 3.3 | 4.4 |
+| 60 minutes | hour 23.2 | 64% | 7.3 | 3.7 | 3.3 |
+| 60 minutes, without the helpers | hour 25.9 | 39% | 4.0 | 3.3 | 2.5 |
+
+Looking every 15 or 30 minutes is as good as every 5; once an hour keeps about 80% of the pace. The checks in
+`tests/test_pace.gd` hold these lines.
+
 ## Pacing that follows PoE2
 
 | PoE2 phase | What drops | What our game is about |
@@ -232,6 +266,8 @@ If something has to give, raids and the library go last.
   host is retried every three seconds. Tested with two copies of the game (tests/coop_check.sh).
 - The opening (Nov 29): title screen, the story, the start from the shore (see The opening). The economy
   sim plays from it: Outpost near hour 3, Castle near hour 10, Fortress near hour 19.
+- Pace (Nov 29): built around PoE2 (see Pace): warbands keep going, gear for fighters who are out, planned
+  upgrades, quiet routine news, sounds spaced per family. Measured for looks every 5 to 60 minutes.
 - Polish pass (Nov 29): fights roll each enemy 20% stronger or weaker, so odds are graded instead of 0 or
   100%. The Marches moved up one tier. Raiders come at least one tier under your strongest taken place.
   Attacks have their own warning sound. Guide goals for a first orb, the market and the trophy hall.

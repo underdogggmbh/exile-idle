@@ -406,6 +406,22 @@ static func upgrade_problem(state: Dictionary, id: String) -> String:
 	return ""
 
 
+## Why a building's next level cannot be planned (to start by itself later), or "". Only what time fixes may
+## stand in the way: the stores and the builders. Not the keep stage, and not a construction already going.
+static func plan_problem(state: Dictionary, id: String) -> String:
+	var b: Dictionary = state.buildings.get(id, {})
+	if b.is_empty():
+		return "Nothing here."
+	var to := int(b.level) + 1
+	if int(b.level) >= max_level(b.kind):
+		return "Fully upgraded."
+	if not b.build.is_empty():
+		return "Already under construction."
+	if keep_level(state) < keep_needed(b.kind, to):
+		return "Needs the keep at level %d (%s)." % [keep_needed(b.kind, to), STAGES[keep_needed(b.kind, to) - 1]]
+	return ""
+
+
 ## Why a kind cannot go on a plot right now, or "".
 static func build_problem(state: Dictionary, plot: int, kind: String) -> String:
 	if plot < 0 or plot >= plots(state):

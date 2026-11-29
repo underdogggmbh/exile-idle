@@ -126,7 +126,11 @@ static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: 
 			short = short % hotkey if hotkey_works else "Ctrl+C an item, then Paste"
 		return {"kind": "step", "id": step.id, "text": text, "short": short, "cell": step.cell, "link": step.link,
 			"number": i + 1, "count": steps.size()}
+	var planned: String = state.get("plan", {}).get("building", "")
 	for goal in GOALS:
+		# A planned upgrade is the player's answer already: it starts by itself, so the guide looks further.
+		if goal[0] in ["rebuild", "keep", "walls", "war_table"] and planned == (goal[0] if goal[0] != "rebuild" else goal[1]):
+			continue
 		if goal[0] == "rebuild" and StrongholdRules.is_ruin(state, goal[1]) and state.buildings[goal[1]].build.is_empty():
 			var what := StrongholdRules.building_name(goal[1]).to_lower()
 			return {"kind": "goal", "id": "rebuild_" + goal[1],

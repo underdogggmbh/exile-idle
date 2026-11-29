@@ -74,13 +74,15 @@ func _ready() -> void:
 	_ticker.autostart = true
 	_ticker.timeout.connect(_refresh)
 	add_child(_ticker)
-	Stronghold.news_added.connect(func(_entry: Dictionary) -> void:
+	Stronghold.news_added.connect(func(entry: Dictionary) -> void:
 		if Stronghold.catching_up:
 			return
 		_message = ""
 		_key = ""
 		_refresh()
-		UiKit.flash(self))
+		# Routine news (a warband that keeps going won again) changes the line without drawing the eye.
+		if not entry.get("quiet", false):
+			UiKit.flash(self))
 	Stronghold.notice.connect(show_message)
 	Stronghold.changed.connect(func() -> void:
 		_key = ""
@@ -103,15 +105,16 @@ static func action_possible(action: Dictionary) -> bool:
 	match action.get("type", ""):
 		"equip":
 			var f: Dictionary = Stronghold.state.fighters.get(action.fighter, {})
-			return not f.is_empty() and f.status != "run" and Stronghold.state.armory.has(action.item) \
-				and Stronghold.worn_by(action.item) == ""
+			return not f.is_empty() and Stronghold.state.armory.has(action.item) and Stronghold.worn_by(action.item) == ""
+		"keep_going":
+			return Stronghold.state.runs.has(action.run) and bool(Stronghold.state.runs[action.run].get("repeat", false)) != bool(action.on)
 		"buy_back":
 			return Stronghold.state.sold.any(func(e: Dictionary) -> bool: return str(e.item.id) == action.item)
 		"send_run":
 			return action.members.all(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
 		"learn", "level_skill", "support":
 			var f: Dictionary = Stronghold.state.fighters.get(action.fighter, {})
-			return not f.is_empty() and f.status != "run" and Stronghold.state.armory.has(action.item)
+			return not f.is_empty() and Stronghold.state.armory.has(action.item)
 		"tribute":
 			var incoming: Dictionary = Stronghold.state.raid.incoming
 			return not incoming.is_empty() and is_equal_approx(float(action.get("raid", -1.0)), float(incoming.seen)) \
@@ -129,7 +132,9 @@ static func other_player(entry: Dictionary) -> String:
 static func run_action(action: Dictionary, bar: NewsBar) -> void:
 	Stronghold.when_done(Stronghold.apply(action), func(result: Dictionary) -> void:
 		if result.get("ok", false) and action.type == "send_run" and is_instance_valid(bar):
-			bar.show_message("Warband sent to %s again." % WorldRules.place(action.location).get("name", "the same place"), "good"))
+			bar.show_message("Warband sent to %s again." % WorldRules.place(action.location).get("name", "the same place"), "good")
+		elif result.get("ok", false) and action.type == "keep_going" and is_instance_valid(bar):
+			bar.show_message("They come home after this trip." if not action.on else "They keep going.", "good"))
 
 
 ## A news entry's parts as a row of icons, names and numbers. See Stronghold._news for the shapes.

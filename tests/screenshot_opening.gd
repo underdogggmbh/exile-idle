@@ -94,7 +94,7 @@ func _process(_delta: float) -> bool:
 			var band: Array = []
 			for fighter_id in _hold.ready_fighters():
 				band.append({"id": fighter_id, "row": "front"})
-			_hold.send_run("millbrook", band)
+			_hold.send_run("millbrook", band, true)
 			_main.go(GuideRules.current(_hold.state).link)
 		226:
 			_shot("o16_first_plot.png")
@@ -105,24 +105,40 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Stronghold", "building": "barracks"})
 		256:
 			_shot("o18_fallen_barracks.png")
+			# The barracks planned while the stores are short: it starts by itself later.
+			_hold.state.gold = 10.0
+			_hold.plan("barracks")
+			_main.go({"tab": "Stronghold", "building": "barracks"})
+		266:
+			_shot("o18b_planned.png")
+			# Millbrook won twice in a row: the warband keeps going, one news line for the streak.
+			_hold.state.gold = 200.0
+			_hold.advance(19.0 * 60.0)
+			_main.go({"tab": "War Table", "location": "millbrook"})
+		282:
+			_shot("o18c_keeps_going.png")
+			_main.go({"tab": "War Table", "location": "toll_road"})
+		296:
+			_shot("o18d_here_next.png")
+		298:
 			# A returning player: the title with Continue, then one who played together last time.
 			_hold.pretend_saved = true
 			_hold.advance(9.0 * 60.0)
 			_main.go({"tab": "Company"})
 			_open_title()
-		272:
+		314:
 			_shot("o19_title_continue.png")
 			_title().queue_free()
 			_settings.coop_mode = "join"
 			_settings.last_host = "192.168.1.20"
 			_settings.last_host_name = "Ari"
-		276:
+		318:
 			_open_title()
-		290:
+		332:
 			_shot("o20_title_rejoin.png")
 			_settings.coop_mode = ""
 			_title()._replay_story()
-		304:
+		346:
 			_shot("o21_story_from_title.png")
 			_report_layout()
 			return true

@@ -43,6 +43,8 @@ func _draw() -> void:
 			draw_shield(self, _square(rect), params.get("state", "whole"))
 		"bolt":
 			draw_bolt(self, _square(rect), params.get("color", Tiles.DAMAGE_COLORS.lightning))
+		"loop":
+			draw_loop(self, _square(rect), params.get("color", Tiles.GOLD))
 		"gem":
 			draw_gem(self, _square(rect), params.get("color", "int"), int(params.get("level", 0)), params.get("small", false),
 				params.get("broken", false))
@@ -175,6 +177,22 @@ static func draw_ring(ci: CanvasItem, center: Vector2, radius: float, fill: floa
 	ci.draw_arc(center, radius, 0.0, TAU, 32, Color(0, 0, 0, 0.45), width + 2.0)
 	if fill > 0.0:
 		ci.draw_arc(center, radius, -PI / 2.0, -PI / 2.0 + TAU * clampf(fill, 0.0, 1.0), 32, color, width)
+
+
+## A circle that runs back into itself with an arrowhead: a warband that keeps going.
+static func draw_loop(ci: CanvasItem, rect: Rect2, color: Color) -> void:
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.34
+	var width := maxf(2.0, r * 0.32)
+	var start := deg_to_rad(10.0)
+	var end_angle := start + TAU * 0.8
+	ci.draw_arc(c, r, start, end_angle, 24, color, width)
+	var tip := c + Vector2(cos(end_angle), sin(end_angle)) * r
+	var along := Vector2(-sin(end_angle), cos(end_angle))
+	var out := Vector2(cos(end_angle), sin(end_angle))
+	var head := r * 0.62
+	ci.draw_colored_polygon(PackedVector2Array([tip + along * head * 0.9, tip + out * head * 0.7 - along * head * 0.3,
+		tip - out * head * 0.7 - along * head * 0.3]), color)
 
 
 ## Corner brackets around a rect: the guide's "do this next".

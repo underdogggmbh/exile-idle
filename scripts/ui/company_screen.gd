@@ -183,7 +183,7 @@ func _refresh_roster() -> void:
 	UiKit.clear(_roster)
 	for fighter_id in Stronghold.state.fighters:
 		var f: Dictionary = Stronghold.state.fighters[fighter_id]
-		var upgrades := 0 if f.status == "run" else Stronghold.upgrades_for(fighter_id, true).size()
+		var upgrades := Stronghold.upgrades_for(fighter_id, true).size()
 		var card := _roster_card(fighter_id, upgrades)
 		_roster.add_child(card)
 		# A one-time flash when a fighter newly needs you (perk to pick, new upgrade). Then calm.
@@ -263,7 +263,7 @@ func _refresh_fighter() -> void:
 	var f: Dictionary = Stronghold.state.fighters[selected]
 	var stats := Stronghold.stats_of(selected)
 	var bg: Dictionary = CompanyRules.BACKGROUNDS[f.background]
-	var upgrades := Stronghold.upgrades_for(selected) if f.status != "run" else []
+	var upgrades := Stronghold.upgrades_for(selected)
 	# What the hovered armory item would change.
 	var preview := {}
 	var preview_slot := ""
@@ -378,7 +378,8 @@ func _away_row(f: Dictionary) -> Control:
 	row.add_child(UiKit.icon_text(Tiles.WARBAND, _time_left(f), Tiles.GOLD, 18, UiKit.BODY, "", Tiles.GOLD))
 	if not run.is_empty():
 		row.add_child(UiKit.label(str(WorldRules.run_place(run).get("name", "")), UiKit.SMALL, Tiles.TEXT_DIM))
-	row.tooltip_text = status_text(f)
+		row.add_child(WarTableScreen.keep_going_control(run))
+	row.tooltip_text = status_text(f) + "\nGear changes count from their next fight."
 	row.mouse_filter = MOUSE_FILTER_PASS
 	return row
 
@@ -566,8 +567,7 @@ func _slot_button(f: Dictionary, slot: String, has_upgrade: bool, previewed: boo
 		b.add_child(mark)
 		b.tooltip_text += "\n\nAn upgrade for this slot waits in the armory."
 	if f.status == "run":
-		b.disabled = true
-		b.tooltip_text += "\n\nLocked while on a raid."
+		b.tooltip_text += "\n\nOut on a raid: a change counts from their next fight."
 	return b
 
 

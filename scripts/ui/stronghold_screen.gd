@@ -488,7 +488,13 @@ func _building(building_id: String) -> void:
 			_rebuild_button = upgrade
 		upgrade.custom_minimum_size = Vector2(200, 40)
 		upgrade.size_flags_horizontal = SIZE_SHRINK_BEGIN
-		column.add_child(upgrade)
+		var go_row := HBoxContainer.new()
+		go_row.add_theme_constant_override("separation", 10)
+		column.add_child(go_row)
+		go_row.add_child(upgrade)
+		# Short of stores or builders: plan it, and it starts by itself while you play PoE2.
+		if problem != "" and StrongholdRules.plan_problem(state, building_id) == "":
+			go_row.add_child(_plan_control(building_id))
 	else:
 		_body.add_child(UiKit.tip(UiKit.pips(lvl, lvl, Tiles.GOLD, -1, 12.0), "Fully upgraded."))
 
@@ -1300,8 +1306,6 @@ func _result_card(item: Dictionary, orbs: Array, forge_level: int) -> Control:
 			var orb := ItemCraft.orb_of(orb_item)
 			if int(orb.forge) > forge_level or ItemCraft.orb_problem(item, orb) != "":
 				continue
-			if owner != "" and state.fighters[owner].status == "run":
-				continue
 			var use := UiKit.rich_button([UiKit.item_icon(orb_item, 20), "x%d" % int(orb_item.get("stack_size", 1))],
 				func() -> void: _try_orb(item, orb_item), "QuietButton")
 			use.tooltip_text = "Use a %s on it: %s" % [orb_item.name, orb.text]
@@ -1381,8 +1385,6 @@ func _orb_picker(orbs: Array, forge_level: int) -> void:
 			continue
 		var problem := ItemCraft.orb_problem(item, orb)
 		var owner := Stronghold.worn_by(item.id)
-		if problem == "" and owner != "" and state.fighters[owner].status == "run":
-			problem = "Out on a raid."
 		if problem == "":
 			fits.append(item)
 		else:
@@ -1923,6 +1925,29 @@ func _construction(building_id: String) -> Control:
 	_countdowns.append({"building": building_id, "bar": bar, "label": left.get_child(1)})
 	_tick()
 	return box
+
+
+## Plan it (starts by itself when a builder is free and the stores have enough), or Planned and Unplan.
+func _plan_control(building_id: String) -> Control:
+	var planned: Dictionary = Stronghold.state.get("plan", {})
+	var what := StrongholdRules.building_name(Stronghold.state.buildings[building_id].kind).to_lower()
+	if planned.get("building", "") == building_id:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		row.add_child(UiKit.icon_text(Tiles.TIME, "Planned", Tiles.GOLD, 18, UiKit.BODY,
+			"Starts by itself as soon as a builder is free and the stores have enough.", Tiles.GOLD))
+		var drop := UiKit.quiet("Unplan", func() -> void: Stronghold.plan(""))
+		drop.tooltip_text = "Forget the plan."
+		row.add_child(drop)
+		row.size_flags_vertical = SIZE_SHRINK_CENTER
+		return row
+	var plan := UiKit.rich_button([Tiles.TIME, "Plan it"], func() -> void: Stronghold.plan(building_id))
+	plan.tooltip_text = "The %s's upgrade starts by itself as soon as a builder is free and the stores have enough." % what
+	if not planned.is_empty():
+		var other: String = StrongholdRules.building_name(Stronghold.state.buildings.get(planned.building, {}).get("kind", "")).to_lower()
+		plan.tooltip_text += "\nReplaces the plan for the %s." % other
+	plan.size_flags_vertical = SIZE_SHRINK_CENTER
+	return plan
 
 
 ## The price as cost chips (red with a have/need bar when short), then the hourglass and how long it takes.

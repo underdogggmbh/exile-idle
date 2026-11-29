@@ -21,16 +21,22 @@ const SOUNDS := {
 ## Which news kinds make a sound.
 ## Families: an item answer (item, upgrade), something finished (done), a fight (win, loss), growth (level),
 ## danger (warn for raiders, bad for other trouble). Each has a visual twin on screen.
+## A healed fighter and scouts coming back stay silent: the status strip shows them, nothing is urgent.
 const NEWS_SOUNDS := {
 	"item": "item", "upgrade": "upgrade", "level": "level", "win": "win", "loss": "loss", "built": "done", "keep": "level",
-	"raid": "warn", "healed": "done", "scouts": "done", "bad": "bad",
+	"raid": "warn", "bad": "bad",
 }
 ## After a sound, others wait this long, so a burst of news is one sound, not a pile.
 const QUIET_AFTER := 1.2
+## PoE2's sound comes first: news that comes from time passing (a win, a level, something finished) sounds at
+## most once per this many seconds per family. Item answers, raiders and trouble always sound.
+const FAMILY_GAP := 300.0
+const FAMILIES := {"win": "fight", "level": "growth", "keep": "growth", "built": "done"}
 
 var _players := {}
 var _wanted := ""
 var _last_played := -INF
+var _family_played := {}
 
 
 func _ready() -> void:
@@ -48,8 +54,16 @@ func _ready() -> void:
 		# In co-op an item answers only on the PC whose player pressed Ctrl+B.
 		if entry.kind in ["item", "upgrade"] and str(entry.get("by", Stronghold.local_player)) != Stronghold.local_player:
 			return
-		if NEWS_SOUNDS.has(entry.kind):
-			play(NEWS_SOUNDS[entry.kind]))
+		# Routine news (a warband that keeps going won again) stays silent.
+		if not NEWS_SOUNDS.has(entry.kind) or entry.get("quiet", false):
+			return
+		var family: String = FAMILIES.get(entry.kind, "")
+		var now := Time.get_ticks_msec() / 1000.0
+		if family != "":
+			if now - float(_family_played.get(family, -INF)) < FAMILY_GAP:
+				return
+			_family_played[family] = now
+		play(NEWS_SOUNDS[entry.kind]))
 	ItemBridge.item_missed.connect(play.bind("miss"))
 
 

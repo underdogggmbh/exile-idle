@@ -18,7 +18,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 9
+const SAVE_VERSION := 10
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -36,6 +36,9 @@ const STARTING_COMPANY := ["farmhand", "poacher", "witch"]
 ## A new game as the story tells it (new_game): one castaway, a burned tavern and barracks, a little food,
 ## no timber. The wreck on the shore gives the timber to rebuild, and a second survivor.
 const OPENING := {"gold": 100.0, "resources": {"provisions": 20, "timber": 0, "stone": 0, "iron": 0}, "company": ["castaway"]}
+## A warband that keeps going goes back without its wounded only while it still wins this often.
+const REPEAT_SAFE := 0.75
+const REPEAT_SAMPLES := 12
 ## For a player with no PoE2 item at hand yet: a plain club from the wreck (take_club), read like a Ctrl+B copy.
 const CLUB_TEXT := "Item Class: One Hand Maces\nRarity: Normal\nWooden Club\n--------\nPhysical Damage: 6-10\n" \
 	+ "Critical Hit Chance: 5.00%\nAttacks per Second: 1.45\n--------\nRequires: Level 1\n--------\nItem Level: 1"
@@ -152,6 +155,12 @@ func upgrade_building(building_id: String) -> Dictionary:
 	return apply({"type": "upgrade_building", "building": building_id})
 
 
+## Plans the next upgrade of a building: it starts by itself as soon as a builder is free and the stores have
+## enough. One plan at a time; "" clears it.
+func plan(building_id: String) -> Dictionary:
+	return apply({"type": "plan", "building": building_id})
+
+
 ## Stops a construction and gives back everything it cost.
 func cancel_build(building_id: String) -> Dictionary:
 	return apply({"type": "cancel_build", "building": building_id})
@@ -262,8 +271,15 @@ func scout(location: String) -> Dictionary:
 
 
 ## members: [{"id": fighter id, "row": "front" or "back"}]
-func send_run(location: String, members: Array) -> Dictionary:
-	return apply({"type": "send_run", "location": location, "members": members})
+## keep_going: the warband goes back by itself after each win until something needs you (see _repeat_problem).
+func send_run(location: String, members: Array, keep_going: bool = false) -> Dictionary:
+	return apply({"type": "send_run", "location": location, "members": members, "repeat": keep_going})
+
+
+## Turns keep going on or off for a warband that is out. Off: it comes home after this trip.
+## to: a map place to go to from the next trip on (and keep going there).
+func keep_going(run_id: String, on: bool, to: String = "") -> Dictionary:
+	return apply({"type": "keep_going", "run": run_id, "on": on, "to": to})
 
 
 func buy_provisions(amount: int) -> Dictionary:
@@ -359,6 +375,8 @@ func _apply(action: Dictionary) -> Dictionary:
 			result = _tribute(float(action.get("raid", -1.0)))
 		"drill_master":
 			result = _drill_master()
+		"plan":
+			result = _plan(str(action.building))
 		"learn":
 			result = _learn(str(action.fighter), str(action.item))
 		"cut":
@@ -380,7 +398,9 @@ func _apply(action: Dictionary) -> Dictionary:
 		"scout":
 			result = _scout(action.location)
 		"send_run":
-			result = _send_run(action.location, action.members)
+			result = _send_run(action.location, action.members, bool(action.get("repeat", false)))
+		"keep_going":
+			result = _keep_going(str(action.run), bool(action.on), str(action.get("to", "")))
 		"buy_provisions":
 			result = _buy_provisions(int(action.amount))
 		"buy_back":
@@ -511,6 +531,8 @@ func advance(seconds: float) -> void:
 		if not b.build.is_empty() and state.clock >= float(b.build.end):
 			_finish_build(building_id)
 			dirty = true
+	if _plan_tick():
+		dirty = true
 
 	# Infirmary beds: the longest wounds get a bed first and heal faster.
 	var ward := StrongholdRules.infirmary(state)
@@ -528,8 +550,12 @@ func advance(seconds: float) -> void:
 				_level_news(f)
 				dirty = true
 		if Progression.is_wounded(f) and state.clock >= float(f.wound.until):
-			_news("%s has healed from %s and is ready again." % [_first(f.name), f.wound.name.to_lower()], "healed",
-				{"tab": "Company", "fighter": f.id}, {}, [["face", f.background, _first(f.name)], ["icon", "life"], ["word", "ready", "good"]])
+			# Someone whose warband keeps going rejoins it by themselves: nothing for the player to do.
+			var rejoins := in_streak(f.id)
+			_news("%s has healed from %s and is ready again.%s" % [_first(f.name), f.wound.name.to_lower(),
+				" They rejoin their warband when it is back." if rejoins else ""], "healed",
+				{"tab": "Company", "fighter": f.id}, {}, [["face", f.background, _first(f.name)], ["icon", "life"], ["word", "ready", "good"]],
+				{"quiet": true} if rejoins else {})
 			f.wound = {}
 			dirty = true
 
@@ -691,6 +717,14 @@ func location_open(location_id: String) -> bool:
 		return false
 	var needs: String = WorldRules.LOCATIONS[location_id].get("requires", "")
 	return needs == "" or state.world[needs].beaten > 0
+
+
+## True when this fighter belongs to a warband that keeps going (out now, or at home healing to rejoin it).
+func in_streak(fighter_id: String) -> bool:
+	for run in state.runs.values():
+		if run.get("repeat", false) and run.get("roster", []).any(func(m: Dictionary) -> bool: return m.id == fighter_id):
+			return true
+	return false
 
 
 ## A one-fight place (the wreck) after its fight: picked clean, nothing more to send a warband for.
@@ -901,8 +935,6 @@ func attention() -> Array:
 	var upgrade_target := ""
 	var upgrade_names := PackedStringArray()
 	for f in state.fighters.values():
-		if f.status == "run":
-			continue
 		var found := upgrades_for(f.id, true)
 		if not found.is_empty():
 			upgrade_names.append(_first(f.name))
@@ -1202,15 +1234,13 @@ func _skill_news(f: Dictionary, before: String) -> void:
 
 
 func _equip_now(fighter_id: String, item_id: String, slot: String) -> Dictionary:
+	# Fighters out on a raid can be geared too: their fight is already decided, so a change counts from the next
+	# one. Warbands that keep going are rarely home, and Ctrl+B upgrades should never wait for them.
 	var f: Dictionary = state.fighters[fighter_id]
 	var item: Dictionary = state.armory[item_id]
-	if f.status == "run":
-		return {"ok": false, "reason": "%s is out on a raid." % _first(f.name)}
 	if item.get("trophy", false):
 		return {"ok": false, "reason": "%s is on display in the trophy hall. Take it down first." % item.name}
 	var owner := worn_by(item_id)
-	if owner != "" and state.fighters[owner].status == "run":
-		return {"ok": false, "reason": "%s is on a raid with it." % _first(state.fighters[owner].name)}
 	if slot == "":
 		var fit := FighterStats.best_fit(f, state.armory, item, {}, company_stats())
 		if fit.problem != "":
@@ -1239,8 +1269,6 @@ func _equip_best(fighter_id: String) -> Dictionary:
 	var f: Dictionary = state.fighters.get(fighter_id, {})
 	if f.is_empty():
 		return {"ok": false}
-	if f.status == "run":
-		return {"ok": false, "reason": "%s is out on a raid." % _first(f.name)}
 	var names := PackedStringArray()
 	for i in CompanyRules.SLOTS.size():
 		var best := upgrades_for(fighter_id)
@@ -1268,8 +1296,6 @@ func _unequip(fighter_id: String, slot: String) -> Dictionary:
 func _unequip_now(fighter_id: String, slot: String) -> Dictionary:
 	if not state.fighters.has(fighter_id) or state.fighters[fighter_id].equipment.get(slot, "") == "":
 		return {"ok": false}
-	if state.fighters[fighter_id].status == "run":
-		return {"ok": false, "reason": "%s is out on a raid." % _first(state.fighters[fighter_id].name)}
 	state.fighters[fighter_id].equipment[slot] = ""
 	return {"ok": true}
 
@@ -1329,6 +1355,42 @@ func _upgrade_building(building_id: String) -> Dictionary:
 	_start_build(building_id, int(state.buildings[building_id].level) + 1)
 	state.stats.built += 1
 	return {"ok": true}
+
+
+func _plan(building_id: String) -> Dictionary:
+	if building_id == "":
+		state.plan = {}
+		return {"ok": true}
+	var problem := StrongholdRules.plan_problem(state, building_id)
+	if problem != "":
+		return {"ok": false, "reason": problem}
+	state.plan = {"building": building_id, "to": int(state.buildings[building_id].level) + 1}
+	_plan_tick()
+	return {"ok": true}
+
+
+## Starts the planned upgrade when it can, or drops the plan when it no longer makes sense.
+func _plan_tick() -> bool:
+	var planned: Dictionary = state.get("plan", {})
+	if planned.is_empty():
+		return false
+	var building_id: String = planned.building
+	var b: Dictionary = state.buildings.get(building_id, {})
+	if b.is_empty() or int(b.level) + 1 != int(planned.to) or StrongholdRules.plan_problem(state, building_id) != "":
+		state.plan = {}
+		return true
+	if StrongholdRules.upgrade_problem(state, building_id) != "":
+		return false
+	state.plan = {}
+	_start_build(building_id, int(b.level) + 1)
+	state.stats.built += 1
+	var what := StrongholdRules.building_name(b.kind).to_lower()
+	var text := ("Rebuilding the %s started, as planned." % what) if StrongholdRules.is_ruin(state, building_id) \
+		else ("Upgrading the %s to level %d started, as planned." % [what, int(b.level) + 1])
+	var cell := StrongholdRules.icon(b.kind, int(b.level) + 1)
+	_news(text, "info", {"tab": "Stronghold", "building": building_id}, {},
+		[["cell", cell.x, cell.y], ["text", StrongholdRules.building_name(b.kind)], ["word", "started", "good"]], {"quiet": true})
+	return true
 
 
 func _start_build(building_id: String, to_level: int) -> void:
@@ -1507,8 +1569,6 @@ func _library_check(fighter_id: String, item_id: String, kinds: Array) -> Dictio
 	var f: Dictionary = state.fighters.get(fighter_id, {})
 	if f.is_empty():
 		return {"ok": false}
-	if f.status == "run":
-		return {"ok": false, "reason": "%s is out on a raid." % _first(f.name)}
 	if item_id == "":
 		return {"fighter": f, "item": {}, "gem": {}}
 	var item: Dictionary = state.armory.get(item_id, {})
@@ -1581,8 +1641,6 @@ func library_suggestions() -> Array:
 	var room := SkillRules.support_slots(int(library.level))
 	var extra := company_stats()
 	for f in state.fighters.values():
-		if f.status == "run":
-			continue
 		var first := _first(f.name)
 		var skill: Dictionary = f.get("skill", {})
 		var weapon := weapon_of(f.id)
@@ -1984,8 +2042,6 @@ func _craft(item_id: String, orb_id: String) -> Dictionary:
 	if forge.level < int(orb.forge):
 		return {"ok": false, "reason": "%s needs the forge at level %d." % [orb_item.name, orb.forge]}
 	var owner := worn_by(item_id)
-	if owner != "" and state.fighters[owner].status == "run":
-		return {"ok": false, "reason": "%s is on a raid with it." % _first(state.fighters[owner].name)}
 	var problem := ItemCraft.orb_problem(item, orb)
 	if problem != "":
 		return {"ok": false, "reason": problem}
@@ -2175,7 +2231,32 @@ func _scout(location_id: String) -> Dictionary:
 	return {"ok": true}
 
 
-func _send_run(location_id: String, members: Array) -> Dictionary:
+func _keep_going(run_id: String, on: bool, to: String = "") -> Dictionary:
+	var run: Dictionary = state.runs.get(run_id, {})
+	if run.is_empty():
+		return {"ok": false, "reason": "That warband is already home."}
+	var target := to if to != "" else str(run.get("next", run.location))
+	if on and not _can_repeat(target):
+		return {"ok": false, "reason": "Only map places can be raided again and again."}
+	if on and not location_open(target):
+		return {"ok": false, "reason": locked_reason(target)}
+	run.repeat = on
+	if on and not run.has("roster"):
+		run.roster = run.members.duplicate(true)
+	if to != "":
+		if to == run.location:
+			run.erase("next")
+		else:
+			run.next = to
+	return {"ok": true}
+
+
+## Places a warband may keep going to: on the map, more than one fight, not an expedition.
+func _can_repeat(location_id: String) -> bool:
+	return WorldRules.LOCATIONS.has(location_id) and not WorldRules.LOCATIONS[location_id].get("once", false)
+
+
+func _send_run(location_id: String, members: Array, repeat: bool = false) -> Dictionary:
 	if not WorldRules.LOCATIONS.has(location_id) or members.is_empty():
 		return {"ok": false}
 	if not location_open(location_id):
@@ -2185,7 +2266,12 @@ func _send_run(location_id: String, members: Array) -> Dictionary:
 		return {"ok": false, "reason": "%s is picked clean. Nothing is left there to fight for." % loc.name}
 	if loc.get("once", false) and run_to(location_id):
 		return {"ok": false, "reason": "A warband is already on its way to %s." % loc.name}
-	return _launch(location_id, loc, members)
+	var result := _launch(location_id, loc, members)
+	if result.get("ok", false) and repeat and _can_repeat(location_id):
+		var run: Dictionary = state.runs[result.run]
+		run.repeat = true
+		run.roster = members.duplicate(true)
+	return result
 
 
 ## Sends a warband to a map place or an expedition. The fight is rolled now and shown when they are back.
@@ -2279,6 +2365,12 @@ func _finish_run(run_id: String) -> void:
 			if not loc.get("harmless", false):
 				state.raid.threat[run.location] = float(state.raid.threat.get(run.location, 0.0)) + RaidRules.threat_for_win(int(loc.tier))
 		place.scouted = true
+	# A warband that keeps going: home to the stronghold only when something needs the player.
+	var streak: Dictionary = run.get("streak", {"wins": 0, "loot": {}})
+	var again_run := {}
+	var stopped := ""
+	if run.get("repeat", false):
+		stopped = _repeat_problem(run, result)
 	# The story's first fight: once the drowned are off the shore, a second survivor crawls out of the wreck.
 	var survivor := {}
 	if on_map and result.outcome == "victory" and run.location == "shore" and int(place.beaten) == 1 \
@@ -2317,37 +2409,134 @@ func _finish_run(run_id: String) -> void:
 	report.merge(_report_extras(result, loc))
 	if not survivor.is_empty():
 		report.joined = {"name": survivor.name, "background": "castaway", "waits": not survivor.joined}
+	# A light wound is routine for a warband that keeps going: the wounded one heals at home and rejoins. Going
+	# down in a fight is not.
+	var downed := lines.any(func(l: Dictionary) -> bool: return l.down)
+	if run.get("repeat", false) and stopped == "":
+		var back := _relaunch(run, streak)
+		if back.has("run"):
+			again_run = back.run
+		else:
+			stopped = back.reason
+	if stopped != "":
+		report.notes.append("They came home: %s" % stopped)
+		report.stopped = stopped
+	# A win on a warband that keeps going, with nothing new: the report files itself and the news line of the
+	# streak updates in place without a sound. Anything worth a look (a wound, a captive, a stop) speaks up.
+	var routine: bool = not again_run.is_empty() and run.get("auto", false) and not downed \
+		and not run.loot.has("captives") and survivor.is_empty()
+	if routine:
+		report.read = true
 	state.reports.push_front(report)
 	if state.reports.size() > MAX_REPORTS:
 		state.reports.resize(MAX_REPORTS)
 	var headline: String = {"victory": "Victory at %s", "retreat": "Your warband pulled back from %s",
 		"defeat": "Defeat at %s"}[result.outcome] % loc.name
+	if not again_run.is_empty() and int(again_run.streak.wins) > 1:
+		headline = "%s: %s in a row" % [loc.name, _plural(int(again_run.streak.wins), "win")]
+	var again := {}
+	var loot_shown: Dictionary = run.loot
+	var moved: bool = not again_run.is_empty() and again_run.location != run.location
+	if not again_run.is_empty():
+		# The whole streak's loot, and Stop: home after the trip that is under way now.
+		if not moved:
+			loot_shown = again_run.streak.loot
+		again = {"label": "Stop", "type": "keep_going", "run": again_run.id, "on": false}
+	elif on_map and not cleared(run.location):
+		again = {"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true),
+			"repeat": run.get("repeat", false)}
 	var loot_words := PackedStringArray()
-	for key in run.loot:
+	for key in loot_shown:
 		if key == "captives":
-			loot_words.append(_plural(int(run.loot[key]), "captive"))
+			loot_words.append(_plural(int(loot_shown[key]), "captive"))
 		else:
-			loot_words.append("+%d %s" % [int(run.loot[key]), key])
+			loot_words.append("+%d %s" % [int(loot_shown[key]), key])
 	var wounded := lines.filter(func(l: Dictionary) -> bool: return l.wound != "").size()
 	var text := headline + (": " + ", ".join(loot_words) if not loot_words.is_empty() else ", no loot")
 	text += "." if wounded == 0 else ". %s wounded." % ("1 fighter" if wounded == 1 else "%d fighters" % wounded)
-	var again := {}
-	if on_map and not cleared(run.location):
-		again = {"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true)}
+	if moved:
+		text += " They went on to %s." % WorldRules.LOCATIONS[again_run.location].name
+	elif not again_run.is_empty():
+		text += " They went back for more."
+	elif stopped != "":
+		text += " They came home: %s" % stopped
 	var parts: Array = [["icon", {"victory": "won", "retreat": "warning", "defeat": "lost"}[result.outcome]], ["text", loc.name]]
-	for key in run.loot:
-		parts.append(["res", "person" if key == "captives" else key, int(run.loot[key])])
+	if not again_run.is_empty() and int(again_run.streak.wins) > 1:
+		parts.append(["word", "x%d" % int(again_run.streak.wins), "good"])
+	for key in loot_shown:
+		parts.append(["res", "person" if key == "captives" else key, int(loot_shown[key])])
 	if wounded > 0:
 		parts.append(["icon", "wounded"])
 		parts.append(["word", str(wounded), "bad"])
+	var extra := {}
+	if not again_run.is_empty():
+		extra.streak = str(again_run.streak.id)
+	if routine:
+		extra.quiet = true
 	_news(text, {"victory": "win", "retreat": "loss", "defeat": "loss"}[result.outcome],
-		{"tab": "War Table", "reports": true}, again, parts)
+		{"tab": "War Table", "reports": true}, again, parts, extra)
 	if not survivor.is_empty():
 		_news("%s crawled out of the wreck. %s" % [survivor.name, "Another pair of hands for the company." if survivor.joined
 			else "No bed is free, so they wait at the tavern."], "info",
 			{"tab": "Company", "fighter": survivor.id} if survivor.joined else {"tab": "Tavern"}, {},
 			[["face", "castaway", _first(survivor.name)], ["word", "joined" if survivor.joined else "waits at the tavern", "good"]])
 	run_finished.emit(report)
+
+
+## Why a warband that keeps going comes home instead, or "" when it goes back: a fight that went wrong, the
+## place closed, raiders on their way that the walls may not hold without them.
+func _repeat_problem(run: Dictionary, result: Dictionary) -> String:
+	if result.outcome != "victory":
+		return "the fight went badly." if result.outcome == "defeat" else "they had to pull back."
+	var target := str(run.get("next", run.location))
+	if not _can_repeat(target) or not location_open(target):
+		return "the way there is closed."
+	var incoming: Dictionary = state.raid.incoming
+	if not incoming.is_empty() and float(incoming.get("hold", 1.0)) < RaidRules.HOLD_ENOUGH:
+		return "raiders are on their way, and the walls need them."
+	return ""
+
+
+## Sends a warband that keeps going back out: everyone of its roster who is fit, as long as they still win
+## easily without the wounded. {"run": the new run} or {"reason": why they stay home}.
+func _relaunch(run: Dictionary, streak: Dictionary) -> Dictionary:
+	var roster: Array = run.get("roster", run.members)
+	var fit: Array = roster.filter(func(m: Dictionary) -> bool: return is_available(m.id))
+	if fit.is_empty():
+		return {"reason": "everyone needs to heal."}
+	# A warband sent on to another place goes there, and starts a new streak.
+	var target := str(run.get("next", run.location))
+	var loc: Dictionary = WorldRules.LOCATIONS[target]
+	if target != run.location:
+		streak = {}
+	if fit.size() < roster.size():
+		var chance := Combat.win_chance(warband(fit, loc), WorldRules.enemy_group(loc), REPEAT_SAMPLES)
+		if chance < REPEAT_SAFE:
+			var hurt := roster.filter(func(m: Dictionary) -> bool: return not is_available(m.id))
+			return {"reason": "%s %s hurt, and the rest would be too few." % [_first(fighter(hurt[0].id).get("name", "someone")),
+				"is" if hurt.size() == 1 else "and others are"]}
+	var food := WorldRules.provisions_needed(loc, fit.size())
+	if int(state.resources.provisions) < food:
+		return {"reason": "out of provisions."}
+	var actor := _actor
+	var result := _launch(target, loc, fit)
+	_actor = actor
+	if not result.get("ok", false):
+		return {"reason": str(result.get("reason", "the war table is full.")).to_lower()}
+	var next: Dictionary = state.runs[result.run]
+	next.repeat = true
+	next.auto = true
+	next.roster = roster.duplicate(true)
+	var total: Dictionary = streak.get("loot", {}).duplicate()
+	var wins := int(streak.get("wins", 0))
+	if target == run.location:
+		for key in run.loot:
+			total[key] = int(total.get(key, 0)) + int(run.loot[key])
+		wins += 1
+	next.streak = {"id": str(streak.get("id", run.id if target == run.location else next.id)), "wins": wins, "loot": total}
+	# The trip counts as the player's choice, not a new one: the guide and the stats count sends they make.
+	state.stats.runs_sent -= 1
+	return {"run": next}
 
 
 ## A second castaway from the wreck: joins at once when a bed is free, else waits at the tavern for free.
@@ -2451,11 +2640,17 @@ func _level_news(f: Dictionary) -> void:
 ## ["icon", name] (Tiles.named), ["cell", x, y], ["gem", color, level], ["text", words], ["res", key, amount],
 ## ["delta", before, after], ["shield", state], ["time", seconds], ["face", background, name], ["word", words, tone].
 ## The sentence stays as the tooltip and in All news.
-func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary = {}, parts: Array = []) -> void:
+## extra: "quiet" (no sound: routine news), "streak" (a warband that keeps going: its newest line replaces the
+## one before, so the news shows one line per streak).
+func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary = {}, parts: Array = [],
+		extra: Dictionary = {}) -> void:
 	var entry := {
 		"id": state.next_news_id, "text": text, "kind": kind, "at": state.clock,
 		"link": link, "action": action,
 	}
+	entry.merge(extra)
+	if extra.has("streak"):
+		state.news = state.news.filter(func(n: Dictionary) -> bool: return n.get("streak", "") != extra.streak)
 	if _actor != "":
 		entry.by = _actor
 	if not parts.is_empty():
@@ -2503,6 +2698,7 @@ func new_state(company: Array = STARTING_COMPANY) -> Dictionary:
 		"banners": [],
 		"currency_seen": {},
 		"drill_until": 0.0,
+		"plan": {},
 		"raid": RaidRules.new_state(),
 		"stats": new_stats(),
 		"created_at": now,

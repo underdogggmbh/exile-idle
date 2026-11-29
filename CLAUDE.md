@@ -82,9 +82,16 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   `scripts/ui/title_screen.gd` over main (`main.show_title`; screenshot runs turn it off), a new game plays
   `story_intro.gd`, whose pictures `story_scene.gd` paints. On a first start the title holds saves back
   (`Stronghold.hold_saves`). Co-op picks up after a restart from the title's green button (`Net.resume`).
+- Pace (`docs/DESIGN.md`, Pace): warbands keep going (`send_run(..., keep_going)`, action `keep_going` with `on` and
+  an optional `to`; `run.repeat`, `run.roster`, `run.streak`, `run.next`, `run.auto`). `_finish_run` asks
+  `_repeat_problem` and `_relaunch`; routine wins file their report (`read`) and news with `extra`
+  `{"quiet", "streak"}` (one line per streak, no sound, no flash). Fighters out can be geared. `state.plan` plus
+  action `plan` start an upgrade by itself (`_plan_tick` in `advance()`, `StrongholdRules.plan_problem`).
+  `Sfx.FAMILY_GAP` spaces sounds from time passing. `tests/test_pace.gd` simulates players who look every 5 to
+  60 minutes (`tests/sim_player.gd`, also used by `test_economy`); `tests/test_keep_going.gd` checks the rules.
 - `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen per
   stronghold, player name, last host and its name, whether this PC hosts or joins after a restart, the story
-  seen) and
+  seen, keep going on the send bar) and
   `scripts/autoload/sfx.gd` (a few quiet sounds, mapped from news kinds, silent during catch-up).
 - Test and screenshot runs (`-s`) never load or save the real save file.
 - `scripts/ui/`: screens built in code (no big .tscn files). Main layout: top bar, status strip, screen,
@@ -105,6 +112,8 @@ godot --headless --path . -s res://tests/test_item_parser.gd        # exit code 
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
 godot --headless --path . -s res://tests/test_opening.gd          # the start from the shore and its eight steps
+godot --headless --path . -s res://tests/test_pace.gd             # looks every 5 to 60 minutes: pace, clicks, sounds
+godot --headless --path . -s res://tests/test_keep_going.gd       # warbands that keep going, planned upgrades
 godot --headless --path . -s res://tests/test_war.gd              # prints win chance per location: check balance here
 godot --headless --path . -s res://tests/test_forge.gd            # orbs, salvage, market, trophies
 godot --headless --path . -s res://tests/test_library.gd          # gems, skills, supports, minions
