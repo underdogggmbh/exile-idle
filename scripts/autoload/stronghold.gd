@@ -2342,12 +2342,16 @@ func load_game(path: String = SAVE_PATH) -> bool:
 		notice.emit.call_deferred("Updated your save: fighters and armory kept, raids and the tavern are new.")
 	var away := Time.get_unix_time_from_system() - float(state.last_tick)
 	var gold_before: float = state.gold
+	var stores_before: Dictionary = state.resources.duplicate()
 	var first_news := int(state.next_news_id)
 	catch_up(away)
 	away_report = {}
 	if away > 120.0:
+		var stores := {}
+		for key in StrongholdRules.RESOURCES:
+			stores[key] = int(state.resources.get(key, 0)) - int(stores_before.get(key, 0))
 		away_report = {"seconds": away, "capped": away > OFFLINE_CAP_SECONDS, "gold": state.gold - gold_before,
-			"first_news": first_news}
+			"stores": stores, "first_news": first_news}
 	return true
 
 

@@ -545,7 +545,7 @@ func _slot_button(f: Dictionary, slot: String, has_upgrade: bool, previewed: boo
 		style.bg_color = Tiles.PANEL_LIGHT.lerp(rarity, 0.14)
 		style.border_color = rarity
 		style.set_border_width_all(2)
-		b.tooltip_text = UiKit.item_tooltip(item) + "\n\nClick to take it off."
+		ItemTip.attach(b, item, selected, "Click to take it off.")
 		b.pressed.connect(func() -> void: Stronghold.unequip(selected, slot))
 	if previewed:
 		style.border_color = Tiles.GOOD
@@ -831,7 +831,7 @@ func _armory_row(row: Dictionary) -> Control:
 	var item: Dictionary = row.item
 	var fit: Dictionary = row.fit
 	var card := UiKit.panel(Tiles.PANEL, 6)
-	card.tooltip_text = UiKit.item_tooltip(item)
+	ItemTip.attach(card, item, selected)
 	if CompanyRules.is_wearable(item):
 		card.mouse_entered.connect(func() -> void:
 			if _preview_item != item.id:

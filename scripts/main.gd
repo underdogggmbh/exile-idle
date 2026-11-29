@@ -154,25 +154,88 @@ func _on_item_arrived(event: Dictionary) -> void:
 	_company.flash_item(event.item_id)
 
 
-## A short summary when the game was closed for a while.
+## Welcome back as a ledger: how long you were away, the stores as icons and changes, one tile per kind of
+## news (click: go there), and the most useful action from the news as the green button.
+const AWAY_TILES := [
+	["win", Vector2i(17, 9), "won"], ["loss", Vector2i(36, 21), "lost"], ["upgrade", Vector2i(28, 21), "upgrades"],
+	["level", Vector2i(43, 2), "level ups"], ["item", Vector2i(45, 4), "items"], ["built", Vector2i(42, 5), "built"],
+	["healed", Vector2i(43, 11), "healed"], ["raid", Vector2i(35, 21), "raids"],
+]
+
+
 func _welcome_back() -> void:
 	var away: Dictionary = Stronghold.away_report
 	if away.is_empty():
 		return
 	Stronghold.away_report = {}
-	var lines: Array = []
-	var gone := "You were away for %s." % UiKit.duration(float(away.seconds))
-	if away.capped:
-		gone += " The company kept going for the first %d hours." % roundi(Stronghold.OFFLINE_CAP_SECONDS / 3600.0)
-	lines.append(gone)
-	var gold := int(away.gold)
-	if gold != 0:
-		lines.append("Gold %+d." % gold)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 12)
+	# The stores: gold and each resource with how much it changed.
+	var stores := HBoxContainer.new()
+	stores.add_theme_constant_override("separation", 14)
+	body.add_child(stores)
+	var changes: Dictionary = {"gold": int(away.get("gold", 0))}
+	changes.merge(away.get("stores", {}))
+	for key in changes:
+		var amount := int(changes[key])
+		stores.add_child(UiKit.icon_text(Tiles.RESOURCE_ICONS.get(key, Tiles.UNKNOWN), "%+d" % amount if amount != 0 else "0",
+			Tiles.GOOD if amount > 0 else (Tiles.WARN if amount < 0 else Tiles.TEXT_DIM), 18, UiKit.BODY,
+			"%s: %+d while you were away." % [key.capitalize(), amount]))
+	# One tile per kind of news, newest link first.
 	var happened: Array = Stronghold.state.news.filter(func(n: Dictionary) -> bool: return int(n.id) >= int(away.first_news))
-	for i in mini(happened.size(), 5):
-		lines.append(happened[i].text)
-	if happened.size() > 5:
-		lines.append("And %d more in All news." % (happened.size() - 5))
+	var counts := {}
+	var links := {}
+	for n in happened:
+		var kinds: Array = [{"keep": "built", "raid_safe": "raid"}.get(n.kind, n.kind)]
+		if str(n.get("action", {}).get("type", "")) == "equip":
+			kinds.append("upgrade")
+		for kind in kinds:
+			counts[kind] = int(counts.get(kind, 0)) + 1
+			if not links.has(kind):
+				links[kind] = n.get("link", {})
+	var tiles := HFlowContainer.new()
+	tiles.add_theme_constant_override("h_separation", 6)
+	tiles.add_theme_constant_override("v_separation", 6)
+	body.add_child(tiles)
+	for spec in AWAY_TILES:
+		var kind: String = spec[0]
+		if not counts.has(kind):
+			continue
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 0)
+		var top := UiKit.icon_text(spec[1], str(counts[kind]), Tiles.TEXT, 22, UiKit.LARGE)
+		top.alignment = BoxContainer.ALIGNMENT_CENTER
+		col.add_child(top)
+		var word := UiKit.label(spec[2], UiKit.SMALL, Tiles.TEXT_DIM)
+		word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(word)
+		var link: Dictionary = links[kind]
+		var tile := UiKit.rich_button([col], func() -> void:
+			for child in get_children():
+				if child is Modal:
+					child.close()
+			go(link))
+		tile.custom_minimum_size = Vector2(92, 64)
+		tile.tooltip_text = "Click to go there."
+		tiles.add_child(tile)
 	if happened.is_empty():
-		lines.append("Nothing else happened. Send a warband out before you go next time.")
-	Modal.inform(self, "Welcome back", lines)
+		body.add_child(UiKit.tip(UiKit.label("Nothing else happened", UiKit.BODY, Tiles.TEXT_DIM),
+			"Send a warband out before you go next time."))
+	# The most useful thing to do now: the action of the most important news, else Got it.
+	var best := {}
+	for n in happened:
+		if not n.get("action", {}).is_empty() and NewsBar.action_possible(n.action) and (best.is_empty()
+				or int(UiKit.NEWS_PRIORITY.get(n.kind, 0)) > int(UiKit.NEWS_PRIORITY.get(best.kind, 0))):
+			best = n
+	var buttons: Array = []
+	if not happened.is_empty():
+		buttons.append(UiKit.button("All news", func() -> void: _feed.open()))
+	if not best.is_empty():
+		var action: Dictionary = best.action
+		buttons.append(UiKit.primary(str(action.get("label", "Do it")), func() -> void: NewsBar.run_action(action, _news)))
+	else:
+		buttons.append(UiKit.primary("Got it", func() -> void: pass))
+	var title := "Away %s" % UiKit.duration(float(away.seconds))
+	var modal := Modal.custom(self, title, body, buttons, Tiles.TIME)
+	if away.capped:
+		modal.tooltip_text = "The company kept going for the first %d hours." % roundi(Stronghold.OFFLINE_CAP_SECONDS / 3600.0)

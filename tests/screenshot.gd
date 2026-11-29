@@ -74,7 +74,18 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Company", "fighter": farmhand.id})
 		80:
 			_shot("2_company.png")
-		82:
+			# The PoE2-style item card, as the tooltip shows it (C13), beside the armory.
+			var wand: Dictionary = _hold.state.armory.values().filter(func(i: Dictionary) -> bool:
+				return str(i.name).begins_with("Apprentice"))[0]
+			var tip := ItemTip.card(wand, _fighter("farmhand"))
+			tip.name = "ItemCardShot"
+			tip.top_level = true
+			_main.add_child(tip)
+			tip.position = Vector2(420, 140)
+		88:
+			_shot("2b_item_card.png")
+			_main.get_node("ItemCardShot").queue_free()
+		90:
 			_hold.state.world.ashford.scouted = true
 			_main.go({"tab": "War Table", "location": "ashford"})
 		100:
@@ -103,7 +114,8 @@ func _process(_delta: float) -> bool:
 		182:
 			_main._feed.close()
 			_main.go({"tab": "Company"})
-			_hold.away_report = {"seconds": 5.5 * 3600.0, "capped": false, "gold": 182.0, "first_news": 1}
+			_hold.away_report = {"seconds": 5.5 * 3600.0, "capped": false, "gold": 182.0, "first_news": 1,
+				"stores": {"provisions": 20, "timber": 9, "stone": 0, "iron": 0}}
 			_main._welcome_back()
 		200:
 			_shot("8_welcome_back.png")

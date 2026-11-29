@@ -1226,7 +1226,7 @@ func _result_card(item: Dictionary, orbs: Array, forge_level: int) -> Control:
 	style.border_color = Tiles.GOLD
 	style.border_width_left = 3
 	card.add_theme_stylebox_override("panel", style)
-	card.tooltip_text = UiKit.item_tooltip(item)
+	ItemTip.attach(card, item)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 6)
 	card.add_child(column)
@@ -1554,7 +1554,7 @@ func _salvage_section(forge_level: int) -> void:
 ## and the face of whoever wears it; rarity and class for items the forge cannot work on. The HBox is child 0.
 func _item_card(item: Dictionary, orb: Dictionary = {}) -> PanelContainer:
 	var card := UiKit.panel(Tiles.PANEL_LIGHT, 6)
-	card.tooltip_text = UiKit.item_tooltip(item)
+	ItemTip.attach(card, item)
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 8)
 	card.add_child(line)

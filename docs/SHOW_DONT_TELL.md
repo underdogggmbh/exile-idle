@@ -2,7 +2,7 @@
 
 Review 3, November 29, 2026. Six reviewers looked at the game, one per phase (Company, war table, frame,
 stronghold, forge and trade, raids and library), each with mockups. This file merges their reports into one
-visual language and one plan. All waves are being built before LAN co-op (cutoff for wave 5: Dec 6).
+visual language and one plan. All waves were built before LAN co-op.
 
 ## Progress
 
@@ -69,6 +69,13 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   `rounds` and each defender's `down_round`, and the walls panel shows the last attack as a strip with
   broken hearts (`Stronghold.last_defense()`); for an hour the road shows bones and a sack, or rubble and a
   dark gate. Words at rest: expedition 95 to 47, war table 57 to 53.
+- **Wave 5d done:** F7, C13. Welcome back is a ledger (`Modal.custom`): the hourglass and time away, the stores
+  as icons and changes (`away_report.stores`), one tile per kind of news that goes there on click, and the
+  most useful still-possible news action as the green button. Items show a PoE2-style card as their tooltip
+  (`ItemTip.attach`, `ItemTip.card`): rarity header, requirements in red when the fighter lacks them, mods in
+  magic blue (the forge's in gold, unused ones grey with "?"), and a footer with the face, the power change
+  and the top three stat changes.
+- **All waves are in (November 29), ahead of the December 6 cutoff.** Next: LAN co-op.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

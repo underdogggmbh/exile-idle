@@ -35,6 +35,16 @@ static func ask(from: Node, title: String, text: String, ok_text: String, on_ok:
 	return modal
 
 
+## A box with any body and buttons (each closes the box after its own action). title_icon: a cell before the title.
+static func custom(from: Node, title: String, body: Control, buttons: Array, title_icon: Vector2i = Vector2i(-1, -1)) -> Modal:
+	var modal := Modal.new()
+	for b in buttons:
+		(b as Button).pressed.connect(modal.close)
+	modal._build(title, body, buttons, title_icon)
+	_host(from).add_child(modal)
+	return modal
+
+
 ## Shows a few lines and one button.
 static func inform(from: Node, title: String, lines: Array, button_text: String = "Got it") -> Modal:
 	var modal := Modal.new()
@@ -59,7 +69,7 @@ func close() -> void:
 	queue_free()
 
 
-func _build(title: String, body: Control, buttons: Array) -> void:
+func _build(title: String, body: Control, buttons: Array, title_icon: Vector2i = Vector2i(-1, -1)) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_STOP
 	var dim := ColorRect.new()
@@ -75,7 +85,10 @@ func _build(title: String, body: Control, buttons: Array) -> void:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 14)
 	panel.add_child(column)
-	column.add_child(UiKit.label(title, UiKit.LARGE, Tiles.GOLD))
+	if title_icon.x >= 0:
+		column.add_child(UiKit.icon_text(title_icon, title, Tiles.GOLD, 24, UiKit.LARGE, "", Tiles.GOLD))
+	else:
+		column.add_child(UiKit.label(title, UiKit.LARGE, Tiles.GOLD))
 	body.custom_minimum_size.x = 416
 	column.add_child(body)
 	var row := HBoxContainer.new()
