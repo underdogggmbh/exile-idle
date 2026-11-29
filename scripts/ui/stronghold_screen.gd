@@ -423,7 +423,7 @@ func _walls() -> void:
 		var source := RaidRules.angriest(state)
 		var text := "Nobody is angry with you yet."
 		if source != "":
-			text = "Angriest: %s." % WorldRules.LOCATIONS[source].name
+			text = "Angriest: %s." % WorldRules.place(source).get("name", source)
 		_body.add_child(_wrapped(text + " Every place you beat gets angry, and anger cools over time. When it boils over, "
 			+ "the angriest place sends raiders.", UiKit.SMALL, Tiles.TEXT_DIM))
 		var quiet := RaidRules.quiet_reason(state)
@@ -431,7 +431,7 @@ func _walls() -> void:
 			_body.add_child(_wrapped(quiet, UiKit.SMALL, Tiles.TEXT_DIM))
 	var past := int(raid.held) + int(raid.lost)
 	if past > 0:
-		_body.add_child(UiKit.label("Raids so far: %d held, %d lost." % [raid.held, raid.lost], UiKit.SMALL, Tiles.TEXT_DIM))
+		_body.add_child(UiKit.label("Attacks so far: %d defended, %d lost." % [raid.held, raid.lost], UiKit.SMALL, Tiles.TEXT_DIM))
 
 
 func _raid_card() -> void:
@@ -480,7 +480,7 @@ func _raid_card() -> void:
 	var who := "At home to defend: %s, behind the %s." % [", ".join(names), walls_name] if not home.is_empty() \
 		else "Nobody is home to defend. Only the %s stands in the way." % walls_name
 	column.add_child(_wrapped(who, UiKit.BODY, Tiles.TEXT if not home.is_empty() else Tiles.WARN))
-	var chance := Stronghold.hold_chance()
+	var chance := float(incoming.hold)
 	var word := ["Lost", "bad"]
 	if chance >= 0.85:
 		word = ["Safe", "good"]
@@ -494,11 +494,13 @@ func _raid_card() -> void:
 	column.add_child(UiKit.tip(UiKit.label(odds, UiKit.LARGE, UiKit.tone_color(word[1])),
 		"With who is home right now. Warbands back before the raiders arrive help defend. Wounded fighters do not."))
 
-	var cost := RaidRules.tribute(place)
+	var cost := int(incoming.tribute)
 	var pay := UiKit.button("Pay %d gold to turn them back" % cost, func() -> void: Stronghold.pay_tribute())
 	pay.icon = Tiles.texture(Tiles.COIN)
 	pay.size_flags_horizontal = SIZE_SHRINK_BEGIN
-	pay.tooltip_text = "They leave and the anger halves. No fight, no loot, no losses."
+	pay.tooltip_text = "They leave and the anger halves. No fight, no loot, no losses. Losing would cost about %d gold in gold and stores." % roundi(RaidRules.expected_loss(state))
+	if chance >= RaidRules.HOLD_ENOUGH:
+		pay.tooltip_text += "\nThe walls should hold, so you probably do not need to pay."
 	if state.gold < cost:
 		pay.disabled = true
 		pay.tooltip_text = "Not enough gold: they want %d." % cost

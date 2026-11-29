@@ -304,7 +304,7 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 	var incoming: Dictionary = Stronghold.state.raid.incoming
 	if not incoming.is_empty():
 		var left: float = float(incoming.arrive) - Stronghold.state.clock
-		if minutes * 60.0 > left:
+		if minutes * 60.0 > left and float(incoming.get("hold", 0.0)) < RaidRules.HOLD_ENOUGH + 0.25:
 			var late := UiKit.label("Raiders reach the walls in %s. This warband is back after that and cannot help defend." % UiKit.duration(left),
 				UiKit.SMALL, Tiles.WARN)
 			late.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -511,7 +511,7 @@ func _report_card(report: Dictionary, open: bool, index: int) -> Control:
 	var defense: bool = report.get("kind", "") == "defense"
 	var outcome_word: String = OUTCOME_WORDS[report.outcome]
 	if defense:
-		outcome_word = "Held" if report.outcome == "victory" else "Raided"
+		outcome_word = "Defended" if report.outcome == "victory" else "Overrun"
 	head.add_child(UiKit.label(outcome_word, UiKit.LARGE, OUTCOME_COLORS[report.outcome]))
 	var where := UiKit.short_label(report.location_name, UiKit.LARGE)
 	head.add_child(where)

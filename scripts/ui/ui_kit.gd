@@ -32,7 +32,7 @@ const TIPS := {
 	"banner": "Every castle you take leaves its banner. While a trophy hall stands, each one helps every fighter.",
 	"expedition": "One trip through a PoE2 waystone. Its tier sets how hard it is, its mods change the fight and the loot.",
 	"region": "Each region opens with a war table upgrade and the castle of the region before it.",
-	"raid": "Places you beat get angry. When the anger boils over, the angriest place raids the stronghold. You see them coming, and nothing happens while the game is closed.",
+	"raid": "Places you beat get angry. When the anger boils over, the angriest place attacks the stronghold. You see the raiders coming, and nothing happens while the game is closed.",
 	"skill": "A skill learned at the library from a PoE2 gem. Spells make a fighter a caster, area skills hit more enemies, minion skills bring minions.",
 	"support": "Support gems change a skill: more damage, speed, area, an element, life leech. The library's level sets how many fit.",
 }

@@ -34,7 +34,10 @@ func _walls_and_warnings() -> void:
 	var place := RaidRules.raid_place("hideout")
 	check("raiders are named after the place", place.name, "Raiders from Bandit Hideout")
 	check("they fight like the place", WorldRules.enemy_group(place).size(), 6)
-	check("tribute grows with the tier", RaidRules.tribute(place), 100)
+	check("tribute has a floor by tier", RaidRules.tribute(s, place), 50)
+	s.gold = 5000.0
+	check("and follows what a loss would cost", RaidRules.tribute(s, place), roundi(0.4 * RaidRules.expected_loss(s)))
+	check("which is less than the loss", RaidRules.tribute(s, place) < RaidRules.expected_loss(s), true)
 	hold.free()
 
 
@@ -52,7 +55,9 @@ func _raid_flow() -> void:
 	check("anger boils over into a raid", s.raid.incoming.is_empty(), false)
 	check("it comes from the angriest place", s.raid.incoming.source, "hideout")
 	check("the news warns about it", s.news[0].kind, "raid")
-	check("with a pay button", s.news[0].action.type, "tribute")
+	check("the palisade would fall, so the news offers to pay", s.news[0].action.type, "tribute")
+	check("and the chip says what to do", hold.attention()[0].text, "Raiders coming: defend or pay")
+	var old_pay: Dictionary = s.news[0].action
 	check("the attention row shows it first", hold.attention()[0].id, "raid")
 	var left: float = float(s.raid.incoming.arrive) - s.clock
 	check("arriving after the warning time", is_equal_approx(left, 30.0 * 60.0), true)
@@ -67,9 +72,11 @@ func _raid_flow() -> void:
 	check("tribute needs the gold", hold.pay_tribute().ok, false)
 	s.gold = 500.0
 	var anger: float = s.raid.threat.hideout
+	var price := int(s.raid.incoming.tribute)
+	check("the price was set when they set out", price, 50)
 	check("pay the tribute", hold.pay_tribute().ok, true)
 	check("they turn back", s.raid.incoming.is_empty(), true)
-	check("it cost the tribute", is_equal_approx(s.gold, 400.0), true)
+	check("it cost the tribute", is_equal_approx(s.gold, 500.0 - price), true)
 	check("the anger halves", is_equal_approx(float(s.raid.threat.hideout), anger * 0.5), true)
 	s.raid.threat.hideout = 200.0
 	hold.advance(60.0)
@@ -81,6 +88,9 @@ func _raid_flow() -> void:
 	s.raid.threat = {"millbrook": 120.0}
 	hold.advance(60.0)
 	check("millbrook strikes back", s.raid.incoming.source, "millbrook")
+	check("great walls hold, so no pay button", s.news[0].action.is_empty(), true)
+	check("and the chip says the walls hold", hold.attention()[0].text, "Raiders coming: walls hold")
+	check("an old pay button stays dead", hold.apply(old_pay).ok, false)
 	var gold_before: float = s.gold
 	hold.advance(91.0 * 60.0)
 	check("the raid is over", s.raid.incoming.is_empty(), true)
@@ -129,4 +139,8 @@ func _old_saves() -> void:
 	check("old saves keep the walls their keep showed", int(loaded.buildings.walls.level), 3)
 	check("and get calm rivals", RaidRules.total_threat(loaded), 0.0)
 	check("and no raid on its way", loaded.raid.incoming.is_empty(), true)
+	s.raid = RaidRules.new_state()
+	s.raid.threat = {"a_place_that_was_renamed": 80.0, "hideout": 10.0}
+	loaded = hold._normalize(JSON.parse_string(JSON.stringify(s)))
+	check("anger for a place that no longer exists is dropped", loaded.raid.threat.keys(), ["hideout"])
 	hold.free()

@@ -16,7 +16,12 @@ const MIN_GAP := 3.0 * 3600.0
 const KEEP_NEEDED := 2
 ## What raiders take when they break in: this share of gold and of every resource.
 const LOSS_SHARE := 0.2
-const TRIBUTE_PER_TIER := 20
+## Tribute: this share of what a lost attack would take (gold, and stores at half a gold each), at least
+## the floor per tier. Fixed when the raiders set out.
+const TRIBUTE_SHARE := 0.4
+const TRIBUTE_FLOOR_PER_TIER := 10
+## The walls "hold" when they win at least this share of simulated fights.
+const HOLD_ENOUGH := 0.5
 const WALL_RESISTS := {"fire": 30, "cold": 50, "lightning": 50, "chaos": 75}
 const DEFENSE_SAMPLES := 10
 
@@ -71,16 +76,18 @@ static func has_watchtower(state: Dictionary) -> bool:
 ## Why no raid can start now, or "" when one can (if the anger is high enough).
 static func quiet_reason(state: Dictionary) -> String:
 	if StrongholdRules.keep_level(state) < KEEP_NEEDED:
-		return "Raiders leave a camp alone. Raids start once the keep is an Outpost."
+		return "Raiders leave a camp alone. Attacks start once the keep is an Outpost."
 	if float(state.clock) < FIRST_RAID_AFTER:
-		return "No raids in the first two hours."
+		return "No attacks in the first two hours."
 	if float(state.raid.last) > 0.0 and float(state.clock) - float(state.raid.last) < MIN_GAP:
-		return "The last raid was less than three hours ago. Rivals need time to regroup."
+		return "The last attack was less than three hours ago. Rivals need time to regroup."
 	return ""
 
 
 ## The raiders as a place Dictionary, so enemy_group, scout_report and difficulty work on it.
 static func raid_place(source_id: String) -> Dictionary:
+	if not WorldRules.LOCATIONS.has(source_id):
+		return {}
 	var loc: Dictionary = WorldRules.LOCATIONS[source_id]
 	var tier := int(loc.tier)
 	return {
@@ -91,8 +98,17 @@ static func raid_place(source_id: String) -> Dictionary:
 	}
 
 
-static func tribute(place: Dictionary) -> int:
-	return TRIBUTE_PER_TIER * (int(place.tier) + 1)
+## What a lost attack would take right now, in gold (stores count half a gold each).
+static func expected_loss(state: Dictionary) -> float:
+	var stores := 0.0
+	for key in StrongholdRules.RESOURCES:
+		stores += float(state.resources.get(key, 0))
+	return LOSS_SHARE * (maxf(float(state.gold), 0.0) + 0.5 * stores)
+
+
+## The price to turn raiders back: less than losing, so paying is a real choice early and late.
+static func tribute(state: Dictionary, place: Dictionary) -> int:
+	return maxi(TRIBUTE_FLOOR_PER_TIER * (int(place.tier) + 1), roundi(TRIBUTE_SHARE * expected_loss(state)))
 
 
 ## The walls as a unit in the fight: the gate takes the melee hits, archers on top shoot back.

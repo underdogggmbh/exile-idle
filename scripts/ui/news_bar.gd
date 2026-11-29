@@ -87,7 +87,8 @@ static func action_possible(action: Dictionary) -> bool:
 			return action.members.all(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
 		"tribute":
 			var incoming: Dictionary = Stronghold.state.raid.incoming
-			return not incoming.is_empty() and Stronghold.state.gold >= RaidRules.tribute(incoming.place)
+			return not incoming.is_empty() and is_equal_approx(float(action.get("raid", -1.0)), float(incoming.seen)) \
+				and Stronghold.state.gold >= int(incoming.tribute) and float(incoming.hold) < RaidRules.HOLD_ENOUGH
 	return false
 
 

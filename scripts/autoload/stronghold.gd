@@ -286,7 +286,7 @@ func apply(action: Dictionary) -> Dictionary:
 		"expedition":
 			result = _expedition(str(action.item), action.members)
 		"tribute":
-			result = _tribute()
+			result = _tribute(float(action.get("raid", -1.0)))
 		"learn":
 			result = _learn(str(action.fighter), str(action.item))
 		"cut":
@@ -318,6 +318,9 @@ func apply(action: Dictionary) -> Dictionary:
 		_:
 			result = {"ok": false}
 	if result.get("ok", false):
+		if not state.raid.incoming.is_empty() and action.type in ["send_run", "expedition", "equip", "unequip", "equip_best",
+				"learn", "cut", "level_skill", "support", "remove_support", "hire", "dismiss", "treat"]:
+			_update_hold()
 		changed.emit()
 	elif result.has("reason") and result.reason != "double press":
 		notice.emit(result.reason)
@@ -684,11 +687,13 @@ func gold_hours_left() -> float:
 func attention() -> Array:
 	var out: Array = []
 	if not state.raid.incoming.is_empty():
-		var place: Dictionary = state.raid.incoming.place
-		out.append({"id": "raid", "text": "Raid: defend or pay", "tone": "bad", "count": 1, "tab": "Stronghold",
+		var incoming: Dictionary = state.raid.incoming
+		var holds := float(incoming.get("hold", 0.0)) >= RaidRules.HOLD_ENOUGH
+		out.append({"id": "raid", "text": "Raiders coming: walls hold" if holds else "Raiders coming: defend or pay",
+			"tone": "good" if holds else "bad", "count": 0 if holds else 1, "tab": "Stronghold",
 			"link": {"tab": "Stronghold", "building": "walls"},
-			"tip": "%s are on their way. Fighters at home and the walls defend. Paying %d gold turns them back."
-				% [place.name, RaidRules.tribute(place)]})
+			"tip": "%s are on their way. %s" % [incoming.place.name, "The walls and the fighters at home should hold them."
+				if holds else "The walls may fall. Keep fighters home, or pay %d gold and they turn back." % int(incoming.tribute)]})
 	var unread: int = state.reports.filter(func(r: Dictionary) -> bool: return not r.read).size()
 	if unread > 0:
 		out.append({"id": "reports", "text": _plural(unread, "report"), "tone": "good", "count": unread,
@@ -1355,6 +1360,8 @@ func _raid_tick(seconds: float) -> bool:
 		if state.clock >= float(raid.incoming.arrive):
 			_resolve_raid()
 			return true
+		if _glance_left <= seconds:
+			_update_hold()
 		return false
 	if catching_up or RaidRules.quiet_reason(state) != "" or RaidRules.total_threat(state) < RaidRules.THREAT_LIMIT:
 		return false
@@ -1364,12 +1371,35 @@ func _raid_tick(seconds: float) -> bool:
 
 func _start_raid(source_id: String) -> void:
 	var place := RaidRules.raid_place(source_id)
+	if place.is_empty():
+		state.raid.threat.erase(source_id)
+		return
 	var minutes := RaidRules.warning_minutes(state)
-	state.raid.incoming = {"place": place, "source": source_id, "arrive": state.clock + minutes * 60.0, "seen": state.clock}
-	var cost := RaidRules.tribute(place)
-	var text := "%s are on their way and reach the walls in %s. Fighters at home defend them" % [place.name, UiKit.duration(minutes * 60.0)]
-	text += ", or pay %d gold and they turn back." % cost
-	_news(text, "raid", {"tab": "Stronghold", "building": "walls"}, {"label": "Pay %d gold" % cost, "type": "tribute"})
+	var cost := RaidRules.tribute(state, place)
+	state.raid.incoming = {"place": place, "source": source_id, "arrive": state.clock + minutes * 60.0, "seen": state.clock,
+		"tribute": cost, "hold": 0.0, "warned_fall": false}
+	_update_hold()
+	var text := "%s are on their way and reach the walls in %s." % [place.name, UiKit.duration(minutes * 60.0)]
+	if float(state.raid.incoming.hold) >= RaidRules.HOLD_ENOUGH:
+		_news(text + " The walls and the fighters at home should hold them.", "raid", {"tab": "Stronghold", "building": "walls"})
+	else:
+		state.raid.incoming.warned_fall = true
+		_news(text + " The walls may fall: keep fighters home, or pay %d gold and they turn back." % cost, "raid",
+			{"tab": "Stronghold", "building": "walls"}, {"label": "Pay %d gold" % cost, "type": "tribute", "raid": state.clock})
+
+
+## Works out again whether the walls would hold, with who is home now. Says so once if they stop holding.
+func _update_hold() -> void:
+	var incoming: Dictionary = state.raid.incoming
+	if incoming.is_empty():
+		return
+	var was := float(incoming.get("hold", 1.0))
+	incoming.hold = hold_chance()
+	if float(incoming.hold) < RaidRules.HOLD_ENOUGH and was >= RaidRules.HOLD_ENOUGH and not incoming.get("warned_fall", false):
+		incoming.warned_fall = true
+		_news("The walls may not hold against the %s any more. Keep fighters home, or pay %d gold." % [
+			str(incoming.place.name).to_lower(), int(incoming.tribute)], "raid", {"tab": "Stronghold", "building": "walls"},
+			{"label": "Pay %d gold" % int(incoming.tribute), "type": "tribute", "raid": float(incoming.seen)})
 
 
 func _resolve_raid() -> void:
@@ -1464,11 +1494,11 @@ func _resolve_raid() -> void:
 	run_finished.emit(report)
 
 
-func _tribute() -> Dictionary:
+func _tribute(raid_id: float = -1.0) -> Dictionary:
 	var incoming: Dictionary = state.raid.incoming
-	if incoming.is_empty():
+	if incoming.is_empty() or (raid_id >= 0.0 and not is_equal_approx(raid_id, float(incoming.seen))):
 		return {"ok": false, "reason": "No raiders are on their way."}
-	var cost := RaidRules.tribute(incoming.place)
+	var cost := int(incoming.tribute)
 	if state.gold < cost:
 		return {"ok": false, "reason": "The raiders want %d gold. You have %d." % [cost, floori(state.gold)]}
 	state.gold -= cost
@@ -2118,9 +2148,16 @@ func _normalize(data: Dictionary) -> Dictionary:
 	raid.last = float(raid.last)
 	raid.held = int(raid.held)
 	raid.lost = int(raid.lost)
-	for location_id in raid.threat:
+	for location_id in raid.threat.keys():
+		if not WorldRules.LOCATIONS.has(location_id):
+			raid.threat.erase(location_id)
+			continue
 		raid.threat[location_id] = float(raid.threat[location_id])
+	if not raid.incoming.is_empty() and not WorldRules.LOCATIONS.has(str(raid.incoming.get("source", ""))):
+		raid.incoming = {}
 	if not raid.incoming.is_empty():
+		raid.incoming.tribute = int(raid.incoming.get("tribute", RaidRules.TRIBUTE_FLOOR_PER_TIER * (int(raid.incoming.place.tier) + 1)))
+		raid.incoming.hold = float(raid.incoming.get("hold", 0.0))
 		raid.incoming.arrive = float(raid.incoming.arrive)
 		raid.incoming.seen = float(raid.incoming.seen)
 		raid.incoming.place.tier = int(raid.incoming.place.tier)
