@@ -4,6 +4,19 @@ A mercenary company in a stronghold, fed by loot from Path of Exile 2. Battle Br
 RTS-style base, built in Godot 4.7 for two friends at a LAN party (Dec 12 to 14, 2026). Build deadline: Dec 11.
 The full design and build order are in `docs/DESIGN.md`. Read it before working on gameplay.
 
+## What this game is (never lose this)
+
+A **second screen game**: it runs on the monitor next to PoE2 while both friends play PoE2. PoE2 has their attention,
+our game gets glances. The friend sees it for the first time at the LAN, so it must explain itself.
+Check every UI change against these pillars (details and open fixes in `docs/UX_REVIEW.md`):
+
+1. **PoE2 comes first.** Never take focus, never compete with PoE2's sound, never cost PoE2 frames.
+2. **Glance, then go.** In one second: is anything waiting for me, and when do I need to look again?
+3. **Nothing is missed.** Whatever happens while you look at PoE2 is still there when you look back.
+4. **A check-in takes 30 seconds.** Common actions are one click.
+5. **Learn by doing.** A new player always sees one clear next step, never a manual.
+6. **Every drop matters.** Ctrl+B gets an answer you can hear, and the screen shows what the item did.
+
 ## How the pieces fit
 
 - `tools/poe-hotkey/` (Go, Windows only): global Ctrl+B while PoE is focused, sends Ctrl+C, restores the clipboard,

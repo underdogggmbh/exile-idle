@@ -9,6 +9,19 @@ Two friends at a LAN party share one stronghold and one company.
 
 Inspired by the PoE2 1.0 league, Conquerors of Wraeclast: armies, fortresses, sieges, commanders on missions.
 
+## It is a second screen game
+
+Both friends play PoE2 on the main screen; this game runs on the monitor next to it and gets glances. The friend
+sees it for the first time at the LAN. Every screen is checked against these pillars
+(the review and open fixes are in `docs/UX_REVIEW.md`):
+
+1. **PoE2 comes first.** The game never takes focus, never competes with PoE2's sound, never costs PoE2 frames.
+2. **Glance, then go.** In one second: is anything waiting for me, and when do I need to look again?
+3. **Nothing is missed.** Whatever happens while you look at PoE2 is still there when you look back.
+4. **A check-in takes 30 seconds.** The common actions are one click each.
+5. **Learn by doing.** A new player always sees one clear next step, never a manual.
+6. **Every drop matters.** Ctrl+B gets an answer you can hear, and the screen shows what the item did.
+
 ## Ground rules
 
 - **One key is the only link to PoE2.** Hover an item in PoE2, press Ctrl+B, and it lands in the armory.
@@ -125,6 +138,8 @@ Every change already goes through `Stronghold.apply()`, so the host can own the 
 
 1. Fighters, armory, gear stats
 2. Tavern, barracks, war table, pillage runs, combat
+   - Phase 2.5 (proposed): UX polish for the second screen from `docs/UX_REVIEW.md`: Theme and readable text,
+     news feed, attention strip, sounds, first steps tracker, clarity fixes, save safety
 3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary
 4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions
 5. Walls and raids, library, LAN co-op
