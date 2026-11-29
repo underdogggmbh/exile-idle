@@ -7,7 +7,8 @@ extends "res://tests/test_base.gd"
 const HOURS := 30
 const STEP := 60.0
 const CHECK_IN_EVERY := 10 ## steps
-const BUILD_ORDER := ["lumber_camp", "quarry", "farm", "infirmary", "forge", "lumber_camp", "quarry", "market", "farm", "trophy_hall", "quarry", "lumber_camp", "farm"]
+const BUILD_ORDER := ["lumber_camp", "quarry", "farm", "infirmary", "forge", "library", "lumber_camp", "market", "quarry",
+	"trophy_hall", "farm", "quarry", "lumber_camp"]
 
 var hold: Node
 var milestones := {}
@@ -33,6 +34,7 @@ func _run() -> bool:
 			_print_row(i)
 	_print_row(steps)
 	print("\n milestones (hours): ", milestones)
+	print(" built: ", hold.state.buildings.values().map(func(b: Dictionary) -> String: return "%s %d" % [b.kind, b.level]))
 	print(" raids on the stronghold: ", raid_log.size())
 	for line in raid_log:
 		print("   ", line)
@@ -64,9 +66,11 @@ func _check_in() -> void:
 	if not medicine.is_empty() and not hold.patients().is_empty():
 		hold.treat(hold.patients()[0].id, medicine.item)
 	_build()
+	_trade()
 	_people()
 	_defend()
 	_raid()
+	hold.mark_reports_read()
 
 
 ## Like a player following the guide: the keep comes first, empty plots get filled, and other upgrades
@@ -105,6 +109,33 @@ func _build() -> void:
 			if (_fits(price, keep_price) or _helps(b.kind, short)) and hold.upgrade_building(building_id).ok:
 				break
 		return
+
+
+## Like a player using the market: buys what the next keep stage still needs when the gold covers it,
+## and sells what piles up past three quarters of the stores.
+func _trade() -> void:
+	var s: Dictionary = hold.state
+	if StrongholdRules.single(s, "market").is_empty():
+		return
+	var keep_price := {}
+	if StrongholdRules.keep_level(s) < StrongholdRules.max_level("keep"):
+		keep_price = StrongholdRules.cost("keep", StrongholdRules.keep_level(s) + 1)
+	var gap := StrongholdRules.missing(s, keep_price)
+	var gold_needed: float = float(keep_price.get("gold", 0))
+	for key in gap:
+		if key == "gold":
+			continue
+		var lots := ceili(float(gap[key]) / StrongholdRules.MARKET_LOT)
+		var price: int = StrongholdRules.market_prices(s, key).buy * lots
+		if s.gold - price >= gold_needed:
+			hold.trade(key, lots)
+	if keep_price.is_empty() and s.gold > 1200.0:
+		hold.hire_drill_master()
+	var cap := StrongholdRules.storage(s)
+	for key in StrongholdRules.RESOURCES:
+		var extra := int(s.resources[key]) - roundi(cap * 0.75) - int(keep_price.get(key, 0))
+		if extra >= StrongholdRules.MARKET_LOT:
+			hold.trade(key, -(extra / StrongholdRules.MARKET_LOT))
 
 
 ## True if paying this still leaves enough for the keep.

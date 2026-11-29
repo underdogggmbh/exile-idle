@@ -414,6 +414,25 @@ func _review_two_fixes(by_name: Dictionary) -> void:
 	check("a corrupted item cannot be crafted", ItemCraft.can_craft(corrupted), false)
 	hold.free()
 
+	# 41: the drill master is a gold sink with a use.
+	var d: Node = load("res://scripts/autoload/stronghold.gd").new()
+	d.state = d.new_state()
+	d.state.gold = 1000.0
+	d.state.tavern.next_refresh = 1e12
+	var learner: Dictionary = d.state.fighters.values()[0]
+	var slow: Node = load("res://scripts/autoload/stronghold.gd").new()
+	slow.state = d.state.duplicate(true)
+	check("hire a drill master", d.hire_drill_master().ok, true)
+	check("it costs per fighter", is_equal_approx(d.state.gold, 1000.0 - StrongholdRules.drill_master_cost(d.state)), true)
+	d.advance(1800.0)
+	slow.advance(1800.0)
+	check("fighters drill faster with one", float(learner.xp) > float(slow.state.fighters[learner.id].xp) or int(learner.level) > 1, true)
+	d.hire_drill_master()
+	d.hire_drill_master()
+	check("up to three hours ahead", d.hire_drill_master().ok, false)
+	d.free()
+	slow.free()
+
 	# 35: the guide asks to free a plot when none is left.
 	var g: Node = load("res://scripts/autoload/stronghold.gd").new()
 	g.state = g.new_state()

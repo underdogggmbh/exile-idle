@@ -27,7 +27,7 @@ const BUILDINGS := {
 			{"plots": 8, "builders": 2, "storage": 1000, "income": 60, "settlers": 2},
 			{"plots": 10, "builders": 2, "storage": 2000, "income": 90, "settlers": 3},
 		],
-		"costs": [{}, {"gold": 100, "timber": 60}, {"gold": 400, "timber": 180, "stone": 120, "iron": 20},
+		"costs": [{}, {"gold": 100, "timber": 60}, {"gold": 300, "timber": 180, "stone": 120, "iron": 50},
 			{"gold": 1000, "timber": 400, "stone": 350, "iron": 80}],
 		"minutes": [0, 10, 35, 90],
 		"keep": [0, 0, 0, 0],
@@ -159,6 +159,8 @@ const BANNER_BONUS := {"inc_damage": 3, "life_inc": 3}
 ## The armory is part of the stronghold map but has no levels: it is the Company tab.
 const ARMORY := {"name": "Armory", "icon": Vector2i(38, 3), "text": "Every PoE2 item lands here. Gear up your fighters."}
 const SELL_MULTIPLIER := 4 ## selling an item pays value x this
+## Barracks: an hour of training at this speed, paid per fighter. Up to three hours booked ahead.
+const DRILL_MASTER := {"per_fighter": 25, "least": 75, "minutes": 60, "max_minutes": 180, "speed": 3.0}
 
 
 static func new_buildings() -> Dictionary:
@@ -263,6 +265,10 @@ static func veteran_chance(state: Dictionary) -> float:
 
 static func warbands(state: Dictionary) -> int:
 	return info("war_table", maxi(1, level(state, "war_table"))).warbands
+
+
+static func drill_master_cost(state: Dictionary) -> int:
+	return maxi(DRILL_MASTER.least, DRILL_MASTER.per_fighter * state.fighters.size())
 
 
 static func scout_multiplier(state: Dictionary) -> float:

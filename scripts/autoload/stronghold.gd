@@ -16,7 +16,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 7
+const SAVE_VERSION := 8
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -168,6 +168,11 @@ func send_expedition(waystone_id: String, members: Array) -> Dictionary:
 	return apply({"type": "expedition", "item": waystone_id, "members": members})
 
 
+## Barracks: a drill master makes fighters at home drill faster for an hour. A gold sink with a use.
+func hire_drill_master() -> Dictionary:
+	return apply({"type": "drill_master"})
+
+
 ## Pays the raiders on their way so they turn back.
 func pay_tribute() -> Dictionary:
 	return apply({"type": "tribute"})
@@ -287,6 +292,8 @@ func apply(action: Dictionary) -> Dictionary:
 			result = _expedition(str(action.item), action.members)
 		"tribute":
 			result = _tribute(float(action.get("raid", -1.0)))
+		"drill_master":
+			result = _drill_master()
 		"learn":
 			result = _learn(str(action.fighter), str(action.item))
 		"cut":
@@ -359,6 +366,8 @@ func advance(seconds: float) -> void:
 			f.wound.until = float(f.wound.until) - seconds * (float(ward.speed) - 1.0)
 
 	var drill := Progression.DRILL_XP_PER_HOUR * StrongholdRules.drill_multiplier(state) / 3600.0 * seconds
+	if state.clock <= float(state.drill_until):
+		drill *= StrongholdRules.DRILL_MASTER.speed
 	for f in state.fighters.values():
 		if f.status == "idle" and not Progression.is_wounded(f):
 			var levels := Progression.add_xp(f, drill, _rng)
@@ -1627,6 +1636,21 @@ func _resolve_raid() -> void:
 	run_finished.emit(report)
 
 
+func _drill_master() -> Dictionary:
+	var cost := StrongholdRules.drill_master_cost(state)
+	var left := maxf(float(state.drill_until) - state.clock, 0.0)
+	if left + 60.0 * StrongholdRules.DRILL_MASTER.minutes > 60.0 * StrongholdRules.DRILL_MASTER.max_minutes:
+		return {"ok": false, "reason": "The drill master is booked for the next %s already." % UiKit.duration(left)}
+	if state.gold < cost:
+		return {"ok": false, "reason": "A drill master costs %d gold." % cost}
+	state.gold -= cost
+	state.drill_until = state.clock + left + 60.0 * StrongholdRules.DRILL_MASTER.minutes
+	_news("A drill master trains the company: fighters at home drill %dx as fast for %s." % [
+		roundi(StrongholdRules.DRILL_MASTER.speed), UiKit.duration(float(state.drill_until) - state.clock)], "info",
+		{"tab": "Stronghold", "building": "barracks"})
+	return {"ok": true, "gold": cost}
+
+
 func _tribute(raid_id: float = -1.0) -> Dictionary:
 	var incoming: Dictionary = state.raid.incoming
 	if incoming.is_empty() or (raid_id >= 0.0 and not is_equal_approx(raid_id, float(incoming.seen))):
@@ -2115,6 +2139,7 @@ func new_state() -> Dictionary:
 		"sold": [],
 		"banners": [],
 		"currency_seen": {},
+		"drill_until": 0.0,
 		"raid": RaidRules.new_state(),
 		"stats": new_stats(),
 		"created_at": now,
@@ -2272,6 +2297,7 @@ func _normalize(data: Dictionary) -> Dictionary:
 		var walls: Dictionary = StrongholdRules.new_buildings().walls
 		walls.level = clampi(int(data.buildings.get("keep", {}).get("level", 1)), 1, StrongholdRules.max_level("walls"))
 		data.buildings["walls"] = walls
+	data.drill_until = float(data.drill_until)
 	for currency in data.currency_seen:
 		data.currency_seen[currency] = int(data.currency_seen[currency])
 	var raid: Dictionary = data.raid

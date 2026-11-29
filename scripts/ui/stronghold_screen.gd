@@ -282,6 +282,8 @@ func _building(building_id: String) -> void:
 
 	if StrongholdRules.BUILDINGS[b.kind].has("makes") and lvl > 0:
 		_body.add_child(_workers_row(building_id))
+	if b.kind == "barracks" and lvl > 0:
+		_drill_master()
 	if b.kind == "infirmary" and lvl > 0:
 		_patients()
 	if lvl > 0:
@@ -396,6 +398,31 @@ func _patients() -> void:
 		var hint := UiKit.label("Spare flasks in the armory can be used as medicine.", UiKit.SMALL, Tiles.TEXT_DIM)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_body.add_child(hint)
+
+
+# --- Barracks: the drill master ---------------------------------------------------
+
+func _drill_master() -> void:
+	var state: Dictionary = Stronghold.state
+	var d: Dictionary = StrongholdRules.DRILL_MASTER
+	_body.add_child(UiKit.heading("Drill master"))
+	var left := maxf(float(state.drill_until) - state.clock, 0.0)
+	var status := "Fighters at home drill %dx as fast while a drill master is here. More levels, more perks." % roundi(d.speed)
+	_body.add_child(_wrapped(status, UiKit.SMALL, Tiles.TEXT_DIM))
+	if left > 0.0:
+		_body.add_child(UiKit.label("Here for %s more." % UiKit.duration(left), UiKit.BODY, Tiles.GOOD))
+	var cost := StrongholdRules.drill_master_cost(state)
+	var hire := UiKit.button("Hire one for an hour: %d gold" % cost, func() -> void: Stronghold.hire_drill_master())
+	hire.icon = Tiles.texture(Tiles.COIN)
+	hire.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	hire.tooltip_text = "%d gold per fighter. Up to %d hours can be booked ahead." % [d.per_fighter, d.max_minutes / 60]
+	if state.gold < cost:
+		hire.disabled = true
+		hire.tooltip_text = "Not enough gold."
+	elif left + 60.0 * d.minutes > 60.0 * d.max_minutes:
+		hire.disabled = true
+		hire.tooltip_text = "Booked for the next %s already." % UiKit.duration(left)
+	_body.add_child(hire)
 
 
 # --- Walls and raids ----------------------------------------------------------
