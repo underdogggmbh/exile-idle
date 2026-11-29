@@ -10,6 +10,8 @@ extends RefCounted
 ## - Block stops part of every hit. Energy shield takes damage before life.
 ## - Life on hit, leech and regeneration heal every round, life on kill when an enemy dies.
 ## - Flasks heal once each when life drops below 45%.
+## - Area skills also hit a few enemies nearby for part of the damage. Minions fight in the front line.
+## - At home, the walls stand in front: enemy melee has to break them first, archers on them shoot back.
 
 const FLASK_THRESHOLD := 0.45
 const WITHER_PER_STACK := 0.06
@@ -17,19 +19,15 @@ const WITHER_MAX_STACKS := 5.0
 const ARMOUR_CAP := 0.9
 
 
-## warband: [{"id", "name", "row" ("front"/"back"), "stats" (FighterStats.compute)}]
+## warband: [{"id", "name", "row" ("front"/"back"), "stats" (FighterStats.compute), "kind" (optional: "wall")}]
 ## enemies: WorldRules.enemy_group()
 static func simulate(warband: Array, enemies: Array, rng: RandomNumberGenerator, max_rounds: int = WorldRules.MAX_ROUNDS) -> Dictionary:
 	var side_a: Array = []
 	for member in warband:
 		var s: Dictionary = member.stats
-		side_a.append({
-			"id": member.id, "name": member.name, "row": member.row, "stats": s,
-			"life": s.life, "max_life": s.life, "es": s.energy_shield, "down_round": 0,
-			"dealt": 0.0, "taken": 0.0, "taken_by_type": {}, "kills": 0, "lowest": 1.0,
-			"flasks": s.flasks.map(func(f: Dictionary) -> float: return f.get("life", 0.0)),
-			"attempts": 0.0, "hits": 0.0, "phys_raw": 0.0, "phys_after": 0.0,
-		})
+		side_a.append(_unit(member.id, member.name, member.row, s, member.get("kind", "fighter"), ""))
+		for i in int(s.get("minions", 0)):
+			side_a.append(_unit("%s_m%d" % [member.id, i], s.minion_name, "front", s.minion_stats, "minion", member.id))
 	var side_b: Array = []
 	for e in enemies:
 		var copy: Dictionary = e.duplicate(true)
@@ -71,6 +69,16 @@ static func win_chance(warband: Array, enemies: Array, samples: int = 12, seed_b
 	return float(wins) / samples
 
 
+static func _unit(id: String, unit_name: String, row: String, s: Dictionary, kind: String, owner: String) -> Dictionary:
+	return {
+		"id": id, "name": unit_name, "row": row, "stats": s, "kind": kind, "owner": owner,
+		"life": s.life, "max_life": s.life, "es": s.energy_shield, "down_round": 0,
+		"dealt": 0.0, "taken": 0.0, "taken_by_type": {}, "kills": 0, "lowest": 1.0,
+		"flasks": s.flasks.map(func(f: Dictionary) -> float: return f.get("life", 0.0)),
+		"attempts": 0.0, "hits": 0.0, "phys_raw": 0.0, "phys_after": 0.0,
+	}
+
+
 static func _fighter_acts(f: Dictionary, enemies: Array, rng: RandomNumberGenerator) -> void:
 	var target := _pick_enemy_target(f, enemies, rng)
 	if target.is_empty():
@@ -100,6 +108,17 @@ static func _fighter_acts(f: Dictionary, enemies: Array, rng: RandomNumberGenera
 	if target.life <= 0.0:
 		f.kills += 1
 		f.life = minf(f.max_life, f.life + s.life_on_kill)
+	# Area skills: a share of the hit lands on a few other enemies too.
+	var splash := int(s.get("splash", 0))
+	if splash > 0 and total > 0.0:
+		var others := enemies.filter(func(e: Dictionary) -> bool: return e.life > 0.0 and not is_same(e, target))
+		for i in mini(splash, others.size()):
+			var other: Dictionary = others[i]
+			var dmg := total * SkillRules.SPLASH_SHARE
+			other.life -= dmg
+			f.dealt += dmg
+			if other.life <= 0.0:
+				f.kills += 1
 
 
 static func _enemy_acts(e: Dictionary, warband: Array, rng: RandomNumberGenerator, round_number: int) -> void:
@@ -149,6 +168,9 @@ static func _pick_fighter_target(e: Dictionary, warband: Array, rng: RandomNumbe
 	var alive := warband.filter(func(f: Dictionary) -> bool: return f.life > 0.0)
 	if alive.is_empty():
 		return {}
+	var walls := alive.filter(func(f: Dictionary) -> bool: return f.kind == "wall")
+	if e.row == "front" and not walls.is_empty():
+		return walls[0]
 	var front := alive.filter(func(f: Dictionary) -> bool: return f.row == "front")
 	var back := alive.filter(func(f: Dictionary) -> bool: return f.row == "back")
 	var pool: Array = alive
@@ -188,7 +210,18 @@ static func _report(outcome: String, rounds: int, side_a: Array, side_b: Array) 
 	var hits := 0.0
 	var phys_raw := 0.0
 	var phys_after := 0.0
-	for f in side_a:
+	var fighter_units := side_a.filter(func(f: Dictionary) -> bool: return f.kind == "fighter")
+	var others := {}
+	for unit in side_a:
+		if unit.kind == "minion":
+			for f in fighter_units:
+				if f.id == unit.owner:
+					f.dealt += unit.dealt
+					f.kills += unit.kills
+		elif unit.kind == "wall":
+			others = {"name": unit.name, "down": unit.life <= 0.0, "down_round": unit.down_round,
+				"life_left": maxf(unit.life, 0.0) / unit.max_life, "dealt": roundi(unit.dealt)}
+	for f in fighter_units:
 		fighters.append({
 			"id": f.id, "name": f.name, "dealt": roundi(f.dealt), "taken": roundi(f.taken), "kills": f.kills,
 			"down": f.life <= 0.0, "down_round": f.down_round, "lowest": f.lowest,
@@ -222,23 +255,24 @@ static func _report(outcome: String, rounds: int, side_a: Array, side_b: Array) 
 		var line := "Most damage taken was %s (%s)." % [worst_kind, UiKit.short(taken_by_type[worst_kind])]
 		if worst_kind != "physical":
 			var avg := 0.0
-			for f in side_a:
+			for f in fighter_units:
 				avg += f.stats.resists.get(worst_kind, 0.0)
-			avg /= side_a.size()
-			if avg < 40.0:
+			avg /= maxf(fighter_units.size(), 1.0)
+			if avg < 40.0 and not fighter_units.is_empty():
 				line += " Your %s resistance averages %d%%." % [worst_kind, roundi(avg)]
 		notes.append(line)
 	if attempts > 0.0 and hits / attempts < 0.75:
 		notes.append("Your attacks missed %d%% of the time against their evasion." % roundi((1.0 - hits / attempts) * 100.0))
 	if phys_raw > 0.0 and phys_after / phys_raw < 0.7:
 		notes.append("Their armour stopped %d%% of your physical damage. Elemental damage gets through." % roundi((1.0 - phys_after / phys_raw) * 100.0))
-	for f in side_a:
+	for f in fighter_units:
 		if f.life <= 0.0:
 			notes.append("%s went down in round %d." % [_first_name(f.name), f.down_round])
 
 	return {
 		"outcome": outcome, "rounds": rounds, "fighters": fighters, "notes": notes,
 		"taken_by_type": taken_by_type, "enemies_left": enemies_left, "enemies_total": side_b.size(),
+		"walls": others,
 	}
 
 

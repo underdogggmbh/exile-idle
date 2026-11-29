@@ -35,6 +35,7 @@ static func compute(fighter: Dictionary, armory: Dictionary, extra: Dictionary =
 	var mods := {}
 	var defence := {"armour": 0.0, "evasion": 0.0, "energy_shield": 0.0, "block": 0.0, "spirit": 0.0}
 	var weapon: Dictionary = UNARMED
+	var weapon_class := ""
 	var flasks: Array = []
 	var unknown: Array = []
 
@@ -52,9 +53,26 @@ static func compute(fighter: Dictionary, armory: Dictionary, extra: Dictionary =
 			defence[key] += stats.defence.get(key, 0.0)
 		if slot == "weapon" and not stats.weapon.is_empty():
 			weapon = stats.weapon
+			weapon_class = armory[id].get("item_class", "")
 		if not stats.flask.is_empty():
 			flasks.append(stats.flask)
 		unknown.append_array(stats.unknown)
+
+	# The skill from the library: spells make the fighter a caster, buffs add to every stat line.
+	var skill: Dictionary = fighter.get("skill", {})
+	var effects := {}
+	var skill_problem := ""
+	if not skill.is_empty():
+		skill_problem = SkillRules.problem(skill, weapon_class, weapon.role)
+		if skill_problem == "":
+			effects = SkillRules.effects(skill)
+			_merge(mods, effects.buff)
+			if effects.kind == "spell":
+				weapon = weapon.duplicate()
+				weapon.role = "caster"
+				weapon.skill_level = effects.level
+				weapon.skill_name = skill.name
+				weapon.element = effects.element
 
 	var m := func(key: String) -> float: return mods.get(key, 0.0)
 	var attributes := {
@@ -83,22 +101,35 @@ static func compute(fighter: Dictionary, armory: Dictionary, extra: Dictionary =
 		capped[kind] = minf(resists[kind], RESIST_CAP)
 	out.resists = capped
 
-	_damage(out, weapon, mods, attributes)
+	_damage(out, weapon, mods, attributes, effects)
 
+	out.skill_name = str(skill.get("name", ""))
+	out.skill_level = int(skill.get("level", 0))
+	out.skill_problem = skill_problem
+	out.splash = int(effects.get("splash", 0))
+	out.minions = int(effects.get("minions", 0))
+	out.minion_name = SkillRules.minion_name(skill) if out.minions > 0 else ""
+	out.minion_stats = SkillRules.minion_stats(int(effects.level), float(effects.minion_more)) if out.minions > 0 else {}
 	out.life_on_hit = m.call("life_on_hit")
 	out.life_on_kill = m.call("life_on_kill")
 	out.life_regen = m.call("life_regen") + out.dps_by_type.get("physical", 0.0) * m.call("leech") / 100.0 + out.life_on_hit * out.speed
+	out.life_regen += out.dps * float(effects.get("leech", 0.0)) / 100.0
 	out.move_speed = m.call("move_speed")
 	out.rarity = m.call("rarity")
 	out.wither_chance = m.call("wither_chance")
 	out.wound_recovery = m.call("wound_recovery")
 
 	out.ehp = _effective_life(out)
-	out.power = roundi(sqrt(maxf(out.dps, 1.0) * out.ehp))
+	var dps_power: float = out.dps * (1.0 + out.splash * SkillRules.SPLASH_SHARE * 0.5)
+	var ehp_power: float = out.ehp
+	if out.minions > 0:
+		dps_power += out.minions * float(out.minion_stats.dps_by_type.physical)
+		ehp_power += out.minions * float(out.minion_stats.life) * 0.5
+	out.power = roundi(sqrt(maxf(dps_power, 1.0) * ehp_power))
 	return out
 
 
-static func _damage(out: Dictionary, weapon: Dictionary, mods: Dictionary, attributes: Dictionary) -> void:
+static func _damage(out: Dictionary, weapon: Dictionary, mods: Dictionary, attributes: Dictionary, effects: Dictionary = {}) -> void:
 	var m := func(key: String) -> float: return mods.get(key, 0.0)
 	var base := {}
 	var speed: float
@@ -107,7 +138,7 @@ static func _damage(out: Dictionary, weapon: Dictionary, mods: Dictionary, attri
 
 	if weapon.role == "caster":
 		var level: float = maxf(weapon.skill_level, 1.0) + m.call("spell_levels")
-		var element := skill_element(weapon.skill_name)
+		var element: String = weapon.get("element", skill_element(weapon.skill_name))
 		base[element] = 8.0 + 4.0 * level + 0.1 * level * level
 		for kind in ItemStats.DAMAGE_TYPES:
 			var added: float = (m.call("added_spell_%s_min" % kind) + m.call("added_spell_%s_max" % kind)) / 2.0
@@ -130,6 +161,9 @@ static func _damage(out: Dictionary, weapon: Dictionary, mods: Dictionary, attri
 		inc_common += m.call("inc_projectile") if weapon.role == "ranged" else m.call("inc_melee")
 		out.skill = "Attack"
 
+	if not effects.is_empty():
+		crit *= 1.0 + float(effects.crit_inc) / 100.0
+		speed *= 1.0 + float(effects.more_speed) / 100.0
 	crit = clampf(crit, 0.0, 100.0)
 	var crit_bonus: float = (BASE_CRIT_BONUS + m.call("crit_bonus_flat")) * (1.0 + m.call("crit_bonus_inc") / 100.0)
 	var crit_factor: float = 1.0 + crit / 100.0 * crit_bonus / 100.0
@@ -145,9 +179,19 @@ static func _damage(out: Dictionary, weapon: Dictionary, mods: Dictionary, attri
 			inc += m.call("inc_elemental")
 			if weapon.role != "caster":
 				inc += m.call("inc_elemental_attacks")
-		var hit: float = base[kind] * maxf(1.0 + inc / 100.0, 0.0)
-		hit_by_type[kind] = hit
-		dps_by_type[kind] = hit * speed * crit_factor
+		hit_by_type[kind] = base[kind] * maxf(1.0 + inc / 100.0, 0.0)
+	if not effects.is_empty():
+		# Skill: part of the hit added as other damage types, then "more" damage on everything.
+		var hit_total := 0.0
+		for kind in hit_by_type:
+			hit_total += hit_by_type[kind]
+		for kind in effects.extra:
+			hit_by_type[kind] = hit_by_type.get(kind, 0.0) + hit_total * float(effects.extra[kind])
+		var more := 1.0 + float(effects.more_damage) / 100.0
+		for kind in hit_by_type:
+			hit_by_type[kind] *= more
+	for kind in hit_by_type:
+		dps_by_type[kind] = hit_by_type[kind] * speed * crit_factor
 		total += dps_by_type[kind]
 
 	out.hit_by_type = hit_by_type

@@ -1,0 +1,57 @@
+Item Class: Skill Gems
+Rarity: Gem
+Lightning Arrow
+--------
+Attack, Projectile, Lightning, Chain, Bow
+Level: 6
+Cost: 9 Mana
+--------
+Sockets: G G
+--------
+Fires an arrow that converts some Physical damage to Lightning, and Chains to other enemies.
+--------
+Skills can be managed in the Skills Panel.
+
+Item Class: Support Gems
+Rarity: Gem
+Martial Tempo
+--------
+Support, Attack, Melee
+--------
+Supports Melee Attack skills, causing them to Attack faster.
+--------
+Supported Skills have 20% more Attack Speed
+
+Item Class: Support Gems
+Rarity: Gem
+Brutality II
+--------
+Support, Physical
+--------
+Supports any skill that deals damage, boosting its Physical damage.
+--------
+Supported Skills deal 35% more Physical Damage
+
+Item Class: Uncut Skill Gems
+Rarity: Currency
+Uncut Skill Gem (Level 8)
+--------
+Creates a Skill Gem or Levels an existing gem to Level 8
+--------
+Right Click to engrave a Skill Gem.
+
+Item Class: Uncut Skill Gems
+Rarity: Currency
+Uncut Skill Gem (Level 3)
+--------
+Creates a Skill Gem or Levels an existing gem to Level 3
+--------
+Right Click to engrave a Skill Gem.
+
+Item Class: Uncut Spirit Gems
+Rarity: Currency
+Uncut Spirit Gem (Level 10)
+--------
+Creates a Persistent Buff Skill Gem or Levels an existing gem to Level 10
+--------
+Right Click to engrave a Persistent Buff Skill Gem.

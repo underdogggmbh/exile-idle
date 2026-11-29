@@ -16,7 +16,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 6
+const SAVE_VERSION := 7
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -162,6 +162,35 @@ func send_expedition(waystone_id: String, members: Array) -> Dictionary:
 	return apply({"type": "expedition", "item": waystone_id, "members": members})
 
 
+## Pays the raiders on their way so they turn back.
+func pay_tribute() -> Dictionary:
+	return apply({"type": "tribute"})
+
+
+## Library: a cut skill gem from the stash becomes the fighter's skill.
+func learn_skill(fighter_id: String, gem_id: String) -> Dictionary:
+	return apply({"type": "learn", "fighter": fighter_id, "item": gem_id})
+
+
+## Library: an uncut skill or spirit gem is cut into a skill from SkillRules.SKILL_BOOK.
+func cut_gem(fighter_id: String, gem_id: String, skill_name: String) -> Dictionary:
+	return apply({"type": "cut", "fighter": fighter_id, "item": gem_id, "skill": skill_name})
+
+
+## Library: an uncut gem levels the fighter's skill.
+func level_skill(fighter_id: String, gem_id: String) -> Dictionary:
+	return apply({"type": "level_skill", "fighter": fighter_id, "item": gem_id})
+
+
+## Library: a support gem goes on the fighter's skill. Uncut support gems need an effect from SkillRules.ENGRAVE.
+func add_support(fighter_id: String, gem_id: String, effect: String = "") -> Dictionary:
+	return apply({"type": "support", "fighter": fighter_id, "item": gem_id, "effect": effect})
+
+
+func remove_support(fighter_id: String, index: int) -> Dictionary:
+	return apply({"type": "remove_support", "fighter": fighter_id, "index": index})
+
+
 func hire(index: int) -> Dictionary:
 	return apply({"type": "hire", "index": index})
 
@@ -250,6 +279,18 @@ func apply(action: Dictionary) -> Dictionary:
 			result = _trophy(str(action.item), bool(action.on))
 		"expedition":
 			result = _expedition(str(action.item), action.members)
+		"tribute":
+			result = _tribute()
+		"learn":
+			result = _learn(str(action.fighter), str(action.item))
+		"cut":
+			result = _cut(str(action.fighter), str(action.item), str(action.skill))
+		"level_skill":
+			result = _level_skill(str(action.fighter), str(action.item))
+		"support":
+			result = _support(str(action.fighter), str(action.item), str(action.get("effect", "")))
+		"remove_support":
+			result = _remove_support(str(action.fighter), int(action.index))
 		"hire":
 			result = _hire(int(action.index))
 		"dismiss":
@@ -280,7 +321,7 @@ func apply(action: Dictionary) -> Dictionary:
 # --- Time -------------------------------------------------------------------
 
 ## Moves game time forward: income, wages, production, construction, drilling, healing, raids,
-## scouting, tavern, plunder recovery.
+## scouting, tavern, plunder recovery, and raids on the stronghold.
 func advance(seconds: float) -> void:
 	if seconds <= 0.0:
 		return
@@ -325,6 +366,8 @@ func advance(seconds: float) -> void:
 		if state.clock >= float(state.runs[run_id].end):
 			_finish_run(run_id)
 			dirty = true
+	if _raid_tick(seconds):
+		dirty = true
 
 	for location_id in state.world:
 		var place: Dictionary = state.world[location_id]
@@ -436,7 +479,7 @@ func is_available(fighter_id: String) -> bool:
 
 
 func location_open(location_id: String) -> bool:
-	if not region_open(WorldRules.region_of(location_id)):
+	if not WorldRules.LOCATIONS.has(location_id) or not region_open(WorldRules.region_of(location_id)):
 		return false
 	var needs: String = WorldRules.LOCATIONS[location_id].get("requires", "")
 	return needs == "" or state.world[needs].beaten > 0
@@ -585,6 +628,12 @@ func gold_hours_left() -> float:
 ## Each entry: {"id", "text", "tip", "tab", "link", "tone", "count"}. tone: good, warn, bad, info.
 func attention() -> Array:
 	var out: Array = []
+	if not state.raid.incoming.is_empty():
+		var place: Dictionary = state.raid.incoming.place
+		out.append({"id": "raid", "text": "Raid: defend or pay", "tone": "bad", "count": 1, "tab": "Stronghold",
+			"link": {"tab": "Stronghold", "building": "walls"},
+			"tip": "%s are on their way. Fighters at home and the walls defend. Paying %d gold turns them back."
+				% [place.name, RaidRules.tribute(place)]})
 	var unread: int = state.reports.filter(func(r: Dictionary) -> bool: return not r.read).size()
 	if unread > 0:
 		out.append({"id": "reports", "text": _plural(unread, "report"), "tone": "good", "count": unread,
@@ -658,6 +707,13 @@ func attention() -> Array:
 		out.append({"id": "treat", "text": "Treat %s" % _first(patient.name), "tone": "info", "count": 0, "tab": "Company",
 			"tip": "A spare flask in the armory can shorten %s's wound." % _first(patient.name),
 			"link": {"tab": "Company", "fighter": patient.id}})
+	var library := StrongholdRules.single(state, "library")
+	if not library.is_empty():
+		var gems: int = state.armory.values().filter(func(i: Dictionary) -> bool: return not SkillRules.gem_info(i).is_empty()).size()
+		if gems > 0:
+			out.append({"id": "gems", "text": _plural(gems, "gem") + " for the library", "tone": "info", "count": 0,
+				"tab": "Stronghold", "link": {"tab": "Stronghold", "building": library.id},
+				"tip": "Teach a fighter a skill, level it up, or add a support."})
 	var waystones: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return ItemStats.category(i) == "waystone")
 	if not waystones.is_empty() and StrongholdRules.level(state, "war_table") >= EXPEDITION_WAR_TABLE:
 		out.append({"id": "waystones", "text": "Expedition ready", "tone": "info", "count": 0, "tab": "War Table",
@@ -787,7 +843,9 @@ func stash_use(item: Dictionary) -> String:
 				return "An expedition, with war table level %d" % EXPEDITION_WAR_TABLE
 			return "An expedition at the war table"
 		"gem":
-			return "For the library, later"
+			if StrongholdRules.single(state, "library").is_empty():
+				return "A gem: build a library to use it"
+			return "Teach it at the library"
 		"currency":
 			return "Sell it, or keep it"
 		"flask":
@@ -1043,6 +1101,291 @@ func _treat(fighter_id: String, item_id: String) -> Dictionary:
 	_news("%s drank the %s. The %s heals %d%% sooner." % [_first(f.name), item.name, f.wound.name.to_lower(), roundi(cut * 100.0)],
 		"healed", {"tab": "Company", "fighter": fighter_id})
 	return {"ok": true, "cut": cut}
+
+
+# --- Action handlers: the library ----------------------------------------------------
+
+## The weapon a fighter holds: [item class, role]. ["", "melee"] when unarmed.
+func weapon_of(fighter_id: String) -> Array:
+	var f: Dictionary = state.fighters.get(fighter_id, {})
+	var item_id: String = f.get("equipment", {}).get("weapon", "")
+	if item_id == "" or not state.armory.has(item_id):
+		return ["", "melee"]
+	var weapon: Dictionary = FighterStats.item_stats(state.armory[item_id]).weapon
+	return [state.armory[item_id].get("item_class", ""), weapon.get("role", "melee") if not weapon.is_empty() else "melee"]
+
+
+## Checks shared by every library action. Returns {"fighter", "item", "gem"} or {"ok": false, "reason"}.
+func _library_check(fighter_id: String, item_id: String, kinds: Array) -> Dictionary:
+	if StrongholdRules.single(state, "library").is_empty():
+		return {"ok": false, "reason": "Build a library first."}
+	var f: Dictionary = state.fighters.get(fighter_id, {})
+	if f.is_empty():
+		return {"ok": false}
+	if f.status == "run":
+		return {"ok": false, "reason": "%s is out on a raid." % _first(f.name)}
+	if item_id == "":
+		return {"fighter": f, "item": {}, "gem": {}}
+	var item: Dictionary = state.armory.get(item_id, {})
+	var gem := SkillRules.gem_info(item)
+	if gem.is_empty() or not gem.kind in kinds:
+		return {"ok": false, "reason": "The library cannot use that here."}
+	return {"fighter": f, "item": item, "gem": gem}
+
+
+func _learn(fighter_id: String, item_id: String) -> Dictionary:
+	var c := _library_check(fighter_id, item_id, ["skill"])
+	if c.has("ok"):
+		return c
+	var f: Dictionary = c.fighter
+	var skill := {"name": c.gem.name, "tags": c.gem.tags.duplicate(), "level": int(c.gem.level),
+		"supports": f.get("skill", {}).get("supports", [])}
+	var weapon := weapon_of(fighter_id)
+	var problem := SkillRules.problem(skill, weapon[0], weapon[1])
+	if problem != "":
+		return {"ok": false, "reason": "%s cannot use %s: %s" % [_first(f.name), skill.name, problem.to_lower()]}
+	f.skill = skill
+	_use_one(item_id)
+	_news("%s learned %s (level %d)." % [_first(f.name), skill.name, skill.level], "level", {"tab": "Company", "fighter": f.id})
+	return {"ok": true}
+
+
+func _cut(fighter_id: String, item_id: String, skill_name: String) -> Dictionary:
+	var c := _library_check(fighter_id, item_id, ["uncut_skill", "uncut_spirit"])
+	if c.has("ok"):
+		return c
+	var f: Dictionary = c.fighter
+	var weapon := weapon_of(fighter_id)
+	if not skill_name in SkillRules.cuttable(weapon[0], weapon[1], c.gem.kind):
+		return {"ok": false, "reason": "%s cannot use %s with this weapon." % [_first(f.name), skill_name]}
+	f.skill = {"name": skill_name, "tags": SkillRules.SKILL_BOOK[skill_name].duplicate(),
+		"level": clampi(int(c.gem.level), 1, SkillRules.MAX_LEVEL), "supports": f.get("skill", {}).get("supports", [])}
+	_use_one(item_id)
+	_news("%s learned %s (level %d)." % [_first(f.name), skill_name, f.skill.level], "level", {"tab": "Company", "fighter": f.id})
+	return {"ok": true}
+
+
+## An uncut gem raises a skill to its level, or by one if it is the same level.
+func _level_skill(fighter_id: String, item_id: String) -> Dictionary:
+	var c := _library_check(fighter_id, item_id, ["uncut_skill", "uncut_spirit"])
+	if c.has("ok"):
+		return c
+	var f: Dictionary = c.fighter
+	if f.get("skill", {}).is_empty():
+		return {"ok": false, "reason": "%s has no skill yet. Cut the gem into one first." % _first(f.name)}
+	var now := int(f.skill.level)
+	var problem := level_problem(f, c.gem)
+	if problem != "":
+		return {"ok": false, "reason": problem}
+	f.skill.level = clampi(maxi(now + 1, int(c.gem.level)), 1, SkillRules.MAX_LEVEL)
+	_use_one(item_id)
+	_news("%s's %s is level %d now." % [_first(f.name), f.skill.name, f.skill.level], "level", {"tab": "Company", "fighter": f.id})
+	return {"ok": true}
+
+
+## Why an uncut gem cannot level this fighter's skill, or "".
+func level_problem(f: Dictionary, gem: Dictionary) -> String:
+	var skill: Dictionary = f.get("skill", {})
+	if skill.is_empty():
+		return "No skill to level yet."
+	if int(skill.level) >= SkillRules.MAX_LEVEL:
+		return "%s is at the highest level." % skill.name
+	if int(gem.level) < int(skill.level):
+		return "Needs an uncut gem of level %d or more." % int(skill.level)
+	return ""
+
+
+func _support(fighter_id: String, item_id: String, effect: String) -> Dictionary:
+	var c := _library_check(fighter_id, item_id, ["support", "uncut_support"])
+	if c.has("ok"):
+		return c
+	var f: Dictionary = c.fighter
+	if f.get("skill", {}).is_empty():
+		return {"ok": false, "reason": "%s needs a skill before supports can go on it." % _first(f.name)}
+	var room := SkillRules.support_slots(StrongholdRules.single(state, "library").level)
+	if f.skill.supports.size() >= room:
+		return {"ok": false, "reason": "The library fits %d support%s per skill. Upgrade it or remove one." % [room, "" if room == 1 else "s"]}
+	var entry := {"name": c.gem.name, "effect": SkillRules.support_effect(c.gem), "tier": int(c.gem.tier)}
+	if c.gem.kind == "uncut_support":
+		if not effect in SkillRules.ENGRAVE:
+			return {"ok": false, "reason": "Pick what to engrave."}
+		entry = {"name": "%s Support" % SkillRules.SUPPORTS[effect].name, "effect": effect, "tier": int(c.gem.tier)}
+	f.skill.supports.append(entry)
+	_use_one(item_id)
+	_news("%s on %s's %s: %s." % [entry.name, _first(f.name), f.skill.name, SkillRules.support_text(entry)], "level",
+		{"tab": "Company", "fighter": f.id})
+	return {"ok": true}
+
+
+func _remove_support(fighter_id: String, index: int) -> Dictionary:
+	var c := _library_check(fighter_id, "", [])
+	if c.has("ok"):
+		return c
+	var supports: Array = c.fighter.get("skill", {}).get("supports", [])
+	if index < 0 or index >= supports.size():
+		return {"ok": false}
+	supports.remove_at(index)
+	return {"ok": true}
+
+
+# --- Raids on the stronghold -------------------------------------------------------
+
+## Fighters at home who can defend: not out, not wounded.
+func defenders() -> Array:
+	return state.fighters.values().filter(func(f: Dictionary) -> bool: return is_available(f.id))
+
+
+## Share of fights the stronghold would hold against the raiders on their way, with who is home now.
+func hold_chance() -> float:
+	var incoming: Dictionary = state.raid.incoming
+	if incoming.is_empty():
+		return 1.0
+	var band := RaidRules.defender_members(defenders(), stats_of)
+	return RaidRules.hold_chance(band, RaidRules.wall_unit(state), WorldRules.enemy_group(incoming.place))
+
+
+## Anger cools, boils over into a raid, and a raid on its way arrives. True when something changed.
+func _raid_tick(seconds: float) -> bool:
+	var raid: Dictionary = state.raid
+	var total := RaidRules.total_threat(state)
+	if total > 0.0:
+		var keep := maxf(0.0, 1.0 - RaidRules.THREAT_DECAY_PER_HOUR / 3600.0 * seconds / total)
+		for location_id in raid.threat.keys():
+			raid.threat[location_id] = float(raid.threat[location_id]) * keep
+			if raid.threat[location_id] < 0.5:
+				raid.threat.erase(location_id)
+	if not raid.incoming.is_empty():
+		if catching_up:
+			# Nothing happens to you while the game is closed: raiders on their way wait for you.
+			raid.incoming.arrive = float(raid.incoming.arrive) + seconds
+			return false
+		if state.clock >= float(raid.incoming.arrive):
+			_resolve_raid()
+			return true
+		return false
+	if catching_up or RaidRules.quiet_reason(state) != "" or RaidRules.total_threat(state) < RaidRules.THREAT_LIMIT:
+		return false
+	_start_raid(RaidRules.angriest(state))
+	return true
+
+
+func _start_raid(source_id: String) -> void:
+	var place := RaidRules.raid_place(source_id)
+	var minutes := RaidRules.warning_minutes(state)
+	state.raid.incoming = {"place": place, "source": source_id, "arrive": state.clock + minutes * 60.0, "seen": state.clock}
+	var cost := RaidRules.tribute(place)
+	var text := "%s are on their way and reach the walls in %s. Fighters at home defend them" % [place.name, UiKit.duration(minutes * 60.0)]
+	text += ", or pay %d gold and they turn back." % cost
+	_news(text, "raid", {"tab": "Stronghold", "building": "walls"}, {"label": "Pay %d gold" % cost, "type": "tribute"})
+
+
+func _resolve_raid() -> void:
+	var raid: Dictionary = state.raid
+	var place: Dictionary = raid.incoming.place
+	raid.incoming = {}
+	raid.last = state.clock
+	raid.threat = {}
+	var home := defenders()
+	var band := RaidRules.defender_members(home, stats_of)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = _rng.randi()
+	var result := Combat.simulate(band + [RaidRules.wall_unit(state)], WorldRules.enemy_group(place), rng)
+	var held := RaidRules.held(result.outcome)
+	var loot := {}
+	var lost := {}
+	if held:
+		raid.held = int(raid.held) + 1
+		state.renown += int(place.tier)
+		for key in place.loot:
+			var amount := roundi(float(place.loot[key]) * rng.randf_range(0.75, 1.25))
+			if key == "gold":
+				state.gold += amount
+				state.stats.gold_earned += amount
+				loot[key] = amount
+			else:
+				loot[key] = _store(key, amount)
+	else:
+		raid.lost = int(raid.lost) + 1
+		var gold_taken := floori(maxf(state.gold, 0.0) * RaidRules.LOSS_SHARE)
+		if gold_taken > 0:
+			state.gold -= gold_taken
+			lost.gold = gold_taken
+		for key in StrongholdRules.RESOURCES:
+			var taken := floori(int(state.resources[key]) * RaidRules.LOSS_SHARE)
+			if taken > 0:
+				state.resources[key] = int(state.resources[key]) - taken
+				lost[key] = taken
+
+	var lines: Array = []
+	for summary in result.fighters:
+		var f: Dictionary = state.fighters.get(summary.id, {})
+		if f.is_empty():
+			continue
+		var xp := WorldRules.XP_PER_TIER * float(place.tier) * (0.6 if held else 0.3)
+		var levels := Progression.add_xp(f, xp, rng)
+		if levels > 0:
+			_level_news(f)
+		var wound := {}
+		if summary.down or (summary.lowest < 0.35 and rng.randf() < 0.6):
+			wound = Progression.make_wound(summary.down, state.clock, FighterStats.compute(f, state.armory).wound_recovery, rng)
+			f.wound = wound
+		lines.append({
+			"id": f.id, "name": f.name, "dealt": summary.dealt, "taken": summary.taken, "kills": summary.kills,
+			"down": summary.down, "xp": roundi(xp), "levels": levels, "level": f.level, "wound": wound.get("name", ""),
+		})
+
+	var notes: Array = result.notes.duplicate()
+	notes[0] = "The walls held." if held else "The raiders broke through."
+	if result.outcome == "retreat":
+		notes[0] = "The raiders gave up before the walls did."
+	var walls: Dictionary = result.get("walls", {})
+	if not walls.is_empty():
+		if walls.down:
+			notes.insert(1, "The %s fell in round %d." % [str(walls.name).to_lower(), walls.down_round])
+		else:
+			notes.insert(1, "The %s stood with %d%% left." % [str(walls.name).to_lower(), roundi(float(walls.life_left) * 100.0)])
+	if home.is_empty():
+		notes.append("Nobody was home to defend. Only the walls stood in the way.")
+	var report := {
+		"run": "raid%d" % (int(raid.held) + int(raid.lost)), "kind": "defense", "location": "stronghold",
+		"location_name": place.name, "outcome": "victory" if held else "defeat", "notes": notes, "fighters": lines,
+		"loot": loot, "lost": lost, "members": [], "at": state.clock, "read": false,
+	}
+	state.reports.push_front(report)
+	if state.reports.size() > MAX_REPORTS:
+		state.reports.resize(MAX_REPORTS)
+
+	var wounded := lines.filter(func(l: Dictionary) -> bool: return l.wound != "").size()
+	var tail := "." if wounded == 0 else ". %s wounded." % ("1 fighter" if wounded == 1 else "%d fighters" % wounded)
+	if held:
+		var words := PackedStringArray()
+		for key in loot:
+			words.append("+%d %s" % [int(loot[key]), key])
+		_news("%s broke on your walls: %s%s" % [place.name, ", ".join(words), tail], "win", {"tab": "War Table", "reports": true})
+	else:
+		var words := PackedStringArray()
+		for key in lost:
+			words.append("%d %s" % [int(lost[key]), key])
+		var taken := ", ".join(words) if not words.is_empty() else "nothing, the stores were empty"
+		_news("%s broke in and took %s%s" % [place.name, taken, tail], "loss", {"tab": "War Table", "reports": true})
+	run_finished.emit(report)
+
+
+func _tribute() -> Dictionary:
+	var incoming: Dictionary = state.raid.incoming
+	if incoming.is_empty():
+		return {"ok": false, "reason": "No raiders are on their way."}
+	var cost := RaidRules.tribute(incoming.place)
+	if state.gold < cost:
+		return {"ok": false, "reason": "The raiders want %d gold. You have %d." % [cost, floori(state.gold)]}
+	state.gold -= cost
+	state.raid.incoming = {}
+	state.raid.last = state.clock
+	for location_id in state.raid.threat:
+		state.raid.threat[location_id] = float(state.raid.threat[location_id]) * 0.5
+	_news("%s turned back after you paid %d gold." % [incoming.place.name, cost], "info",
+		{"tab": "Stronghold", "building": "walls"})
+	return {"ok": true, "gold": cost}
 
 
 # --- Action handlers: forge, market, trophy hall, expeditions --------------------------
@@ -1365,6 +1708,7 @@ func _finish_run(run_id: String) -> void:
 			place.beaten += 1
 			if place.beaten == 1 and run.location in WorldRules.CASTLES:
 				_raise_banner(run.location)
+			state.raid.threat[run.location] = float(state.raid.threat.get(run.location, 0.0)) + RaidRules.threat_for_win(int(loc.tier))
 		place.scouted = true
 
 	var xp_share: float = {"victory": 1.0, "retreat": 0.5}.get(result.outcome, 0.3)
@@ -1513,6 +1857,7 @@ func new_state() -> Dictionary:
 		"news": [],
 		"sold": [],
 		"banners": [],
+		"raid": RaidRules.new_state(),
 		"stats": new_stats(),
 		"created_at": now,
 		"last_tick": now,
@@ -1664,6 +2009,24 @@ func _normalize(data: Dictionary) -> Dictionary:
 		data.buildings = StrongholdRules.new_buildings()
 		data.workers = StrongholdRules.STARTING_WORKERS
 	data.workers = int(data.workers)
+	if old_version < 7 and not data.buildings.has("walls"):
+		# Walls became a building in phase 5. Old saves keep the walls their keep already showed.
+		var walls: Dictionary = StrongholdRules.new_buildings().walls
+		walls.level = clampi(int(data.buildings.get("keep", {}).get("level", 1)), 1, StrongholdRules.max_level("walls"))
+		data.buildings["walls"] = walls
+	var raid: Dictionary = data.raid
+	for key in RaidRules.new_state():
+		if not raid.has(key):
+			raid[key] = RaidRules.new_state()[key]
+	raid.last = float(raid.last)
+	raid.held = int(raid.held)
+	raid.lost = int(raid.lost)
+	for location_id in raid.threat:
+		raid.threat[location_id] = float(raid.threat[location_id])
+	if not raid.incoming.is_empty():
+		raid.incoming.arrive = float(raid.incoming.arrive)
+		raid.incoming.seen = float(raid.incoming.seen)
+		raid.incoming.place.tier = int(raid.incoming.place.tier)
 	for building_id in data.buildings:
 		var b: Dictionary = data.buildings[building_id]
 		b.level = int(b.level)
@@ -1730,6 +2093,14 @@ func _normalize_fighter(f: Dictionary) -> void:
 		f.wound.until = float(f.wound.until)
 	else:
 		f.wound = {}
+	var skill: Dictionary = f.get("skill", {})
+	if not skill.is_empty():
+		skill.level = int(skill.get("level", 1))
+		if not skill.has("supports"):
+			skill.supports = []
+		for support in skill.supports:
+			support.tier = int(support.get("tier", 1))
+	f.skill = skill
 
 
 func _reread(saved: Dictionary) -> Dictionary:

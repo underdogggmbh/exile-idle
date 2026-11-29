@@ -93,7 +93,7 @@ func _stronghold_buildings(by_name: Dictionary) -> void:
 	check("starts as a camp", StrongholdRules.stage(s), "Camp")
 	check("camp has 4 plots", StrongholdRules.plots(s), 4)
 	check("starts with 4 workers", StrongholdRules.workers_free(s), 4)
-	check("core buildings stand", s.buildings.keys(), ["keep", "barracks", "tavern", "war_table"])
+	check("core buildings stand", s.buildings.keys(), ["keep", "barracks", "tavern", "war_table", "walls"])
 	check("six beds to start", hold.beds(), 6)
 
 	check("no lumber camp on a locked plot", hold.build(5, "lumber_camp").ok, false)

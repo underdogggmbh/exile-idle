@@ -11,6 +11,7 @@ const BUILD_ORDER := ["lumber_camp", "quarry", "farm", "infirmary", "forge", "lu
 
 var hold: Node
 var milestones := {}
+var raid_log: Array = []
 
 
 func _run() -> bool:
@@ -32,6 +33,9 @@ func _run() -> bool:
 			_print_row(i)
 	_print_row(steps)
 	print("\n milestones (hours): ", milestones)
+	print(" raids on the stronghold: ", raid_log.size())
+	for line in raid_log:
+		print("   ", line)
 
 	var keep2: float = milestones.get("keep 2", 99.0)
 	var keep3: float = milestones.get("keep 3", 99.0)
@@ -42,6 +46,9 @@ func _run() -> bool:
 	check("the fortress waits for day two (after hour 12)", keep4 >= 12.0, true)
 	check("the fortress is reachable in the weekend", keep4 <= 28.0, true)
 	check("gold never runs dry for long", hold.state.unpaid < 50.0, true)
+	check("raids come, a handful in a weekend", raid_log.size() >= 3 and raid_log.size() <= 12, true)
+	check("but not in the first two hours", raid_log.is_empty() or float(raid_log[0].split("h")[0]) >= 2.0, true)
+	check("a careful player loses few of them", int(hold.state.raid.lost) <= raid_log.size() / 3, true)
 	hold.free()
 	return true
 
@@ -58,6 +65,7 @@ func _check_in() -> void:
 		hold.treat(hold.patients()[0].id, medicine.item)
 	_build()
 	_people()
+	_defend()
 	_raid()
 
 
@@ -69,6 +77,8 @@ func _build() -> void:
 		if StrongholdRules.builders_busy(s) >= StrongholdRules.builders(s):
 			return
 		if hold.upgrade_building("keep").ok:
+			continue
+		if StrongholdRules.level(s, "walls") < StrongholdRules.keep_level(s) and hold.upgrade_building("walls").ok:
 			continue
 		var keep_price := {}
 		if StrongholdRules.keep_level(s) < StrongholdRules.max_level("keep"):
@@ -150,9 +160,17 @@ func _people() -> void:
 
 
 ## Sends the ready fighters to the richest place they can probably beat.
+## Like a player who reads the warning: pays the raiders off if the walls would fall, and keeps
+## fighters home until they arrive.
+func _defend() -> void:
+	var s: Dictionary = hold.state
+	if not s.raid.incoming.is_empty() and hold.hold_chance() < 0.5:
+		hold.pay_tribute()
+
+
 func _raid() -> void:
 	var s: Dictionary = hold.state
-	if s.runs.size() >= StrongholdRules.warbands(s):
+	if s.runs.size() >= StrongholdRules.warbands(s) or not s.raid.incoming.is_empty():
 		return
 	var ready: Array = hold.ready_fighters()
 	if ready.size() < 2:
@@ -193,6 +211,10 @@ func _note_milestones(step: int) -> void:
 	for location_id in s.world:
 		if int(s.world[location_id].beaten) > 0 and not milestones.has(location_id):
 			milestones[location_id] = hours
+	var raids := int(s.raid.held) + int(s.raid.lost)
+	if raids > raid_log.size():
+		raid_log.append("%.1fh %s %s" % [hours, s.reports[0].location_name.trim_prefix("Raiders from "),
+			"held" if s.reports[0].outcome == "victory" else "LOST %s" % str(s.reports[0].get("lost", {}))])
 
 
 func _print_row(step: int) -> void:

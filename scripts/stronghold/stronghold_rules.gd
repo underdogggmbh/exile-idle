@@ -9,9 +9,9 @@ extends RefCounted
 
 const RESOURCES := ["provisions", "timber", "stone", "iron"]
 const STAGES := ["Camp", "Outpost", "Castle", "Fortress"]
-const CORE := ["keep", "barracks", "tavern", "war_table"]
+const CORE := ["keep", "barracks", "tavern", "war_table", "walls"]
 ## What can go on an empty plot, in the order the build list shows them.
-const PLOT_KINDS := ["lumber_camp", "farm", "quarry", "infirmary", "forge", "market", "trophy_hall"]
+const PLOT_KINDS := ["lumber_camp", "farm", "quarry", "infirmary", "forge", "library", "market", "trophy_hall"]
 ## Laborers the company starts with. More come from keep upgrades and captives put to work.
 const STARTING_WORKERS := 4
 
@@ -58,6 +58,20 @@ const BUILDINGS := {
 		"minutes": [0, 15, 30],
 		"keep": [0, 2, 3],
 	},
+	"walls": {
+		"name": "Walls", "icon": Vector2i(39, 3),
+		"text": "Places you raid strike back. The walls hold raiders off while fighters at home defend.",
+		"levels": [
+			{"name": "Palisade", "gate": 300, "armour": 60, "archers": 4.0, "warning": 30, "watchtower": false},
+			{"name": "Stone walls", "gate": 700, "armour": 300, "archers": 10.0, "warning": 45, "watchtower": true},
+			{"name": "Towers", "gate": 1500, "armour": 700, "archers": 25.0, "warning": 60, "watchtower": true},
+			{"name": "Great walls", "gate": 3000, "armour": 1500, "archers": 60.0, "warning": 90, "watchtower": true},
+		],
+		"costs": [{}, {"gold": 120, "timber": 40, "stone": 120}, {"gold": 300, "timber": 80, "stone": 300, "iron": 30},
+			{"gold": 700, "timber": 150, "stone": 600, "iron": 80}],
+		"minutes": [0, 15, 30, 60],
+		"keep": [0, 2, 3, 4],
+	},
 	"lumber_camp": {
 		"name": "Lumber Camp", "icon": Vector2i(18, 6), "makes": "timber", "rate": 15.0,
 		"text": "Workers cut timber for building.",
@@ -97,6 +111,15 @@ const BUILDINGS := {
 		"levels": [{"salvage": 1.0, "orbs": 1}, {"salvage": 1.25, "orbs": 2}, {"salvage": 1.5, "orbs": 3}],
 		"costs": [{"gold": 150, "timber": 60, "stone": 60}, {"gold": 300, "timber": 120, "stone": 120, "iron": 30},
 			{"gold": 600, "timber": 200, "stone": 200, "iron": 80}],
+		"minutes": [12, 25, 45],
+		"keep": [2, 2, 3],
+	},
+	"library": {
+		"name": "Library", "icon": Vector2i(45, 5), "single": true,
+		"text": "PoE2 skill gems become skills your fighters learn. Support gems change them, uncut gems level them up.",
+		"levels": [{"supports": 1}, {"supports": 2}, {"supports": 3}],
+		"costs": [{"gold": 120, "timber": 80, "stone": 40}, {"gold": 260, "timber": 140, "stone": 100, "iron": 20},
+			{"gold": 520, "timber": 240, "stone": 200, "iron": 60}],
 		"minutes": [12, 25, 45],
 		"keep": [2, 2, 3],
 	},
@@ -419,6 +442,16 @@ static func effect_text(kind: String, lvl: int) -> String:
 			return "Takes a %d%% cut on trades. Items sell for %d%% more." % [roundi(d.spread * 100.0), roundi(d.items * 100.0)]
 		"trophy_hall":
 			return "%d places for uniques on display, plus every castle banner." % d.slots
+		"library":
+			return "Fighters learn skills from gems. Each skill holds %d support gem%s." % [d.supports, "" if d.supports == 1 else "s"]
+		"walls":
+			var text := "%s: the gate has %d life and %d armour. Raiders are seen %d minutes ahead." % [
+				d.name, d.gate, d.armour, d.warning]
+			if d.watchtower:
+				text += " A watchtower shows how strong they are."
+			if d.archers > 0.0:
+				text += " Archers on the walls deal %d damage per second." % roundi(d.archers)
+			return text
 	if BUILDINGS[kind].has("makes"):
 		return "%d worker slots. Each worker makes %s %s per hour." % [
 			d.slots, String.num(float(BUILDINGS[kind].rate) * d.mult, 1).trim_suffix(".0"), BUILDINGS[kind].makes]
