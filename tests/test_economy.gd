@@ -1,7 +1,8 @@
 extends "res://tests/test_base.gd"
 ## Run: godot --headless --path . -s res://tests/test_economy.gd
-## Plays 30 hours with a simple player that checks in every 10 minutes: raids where it can win,
-## builds and upgrades when a builder is free, hires when it can afford to, treats wounds.
+## Plays 30 hours from the real start (Stronghold.new_game: one castaway, the tavern and barracks in ruins)
+## with a simple player that checks in every 10 minutes: raids where it can win, builds and upgrades when a
+## builder is free, hires when it can afford to, treats wounds.
 ## Prints a timeline so pacing can be tuned, and checks the keep upgrades land in sensible windows.
 
 const HOURS := 30
@@ -18,7 +19,7 @@ var raid_log: Array = []
 func _run() -> bool:
 	hold = load("res://scripts/autoload/stronghold.gd").new()
 	hold._rng.seed = 11
-	hold.state = hold.new_state()
+	hold.state = hold.new_game("Sim")
 	hold.advance(1.0)
 	for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
 		hold.add_item(PoeItemParser.parse(text), "Sim")
@@ -80,6 +81,10 @@ func _build() -> void:
 	for _i in 2:
 		if StrongholdRules.builders_busy(s) >= StrongholdRules.builders(s):
 			return
+		# The guide's opening: the burned tavern and barracks stand again before anything else.
+		if StrongholdRules.RUINS.any(func(kind: String) -> bool:
+				return StrongholdRules.is_ruin(s, kind) and s.buildings[kind].build.is_empty() and hold.upgrade_building(kind).ok):
+			continue
 		if hold.upgrade_building("keep").ok:
 			continue
 		if StrongholdRules.level(s, "walls") < StrongholdRules.keep_level(s) and hold.upgrade_building("walls").ok:
@@ -181,7 +186,8 @@ func _people() -> void:
 	for building_id in s.buildings:
 		while StrongholdRules.workers_free(s) > 0 and hold.assign_workers(building_id, 1).ok:
 			pass
-	if s.fighters.size() < mini(hold.beds(), 8) and s.gold > 400.0:
+	# Like the guide's first steps: a third fighter as soon as the tavern stands, then more once gold piles up.
+	if s.fighters.size() < mini(hold.beds(), 8) and (s.gold > 400.0 or (s.fighters.size() < 3 and s.gold > 70.0)):
 		var cheapest := -1
 		for i in pool.size():
 			if cheapest < 0 or pool[i].fee < pool[cheapest].fee:
@@ -204,7 +210,7 @@ func _raid() -> void:
 	if s.runs.size() >= StrongholdRules.warbands(s) or not s.raid.incoming.is_empty():
 		return
 	var ready: Array = hold.ready_fighters()
-	if ready.size() < 2:
+	if ready.size() < mini(2, s.fighters.size()):
 		return
 	var members: Array = []
 	for fighter_id in ready.slice(0, 6):
@@ -213,7 +219,8 @@ func _raid() -> void:
 	var best := ""
 	var best_value := 0.0
 	for location_id in WorldRules.LOCATIONS:
-		if not hold.location_open(location_id):
+		if not hold.location_open(location_id) or hold.cleared(location_id) \
+				or (WorldRules.LOCATIONS[location_id].get("once", false) and hold.run_to(location_id)):
 			continue
 		if Combat.win_chance(band, WorldRules.enemy_group(location_id), 6) < 0.8:
 			continue

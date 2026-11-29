@@ -5,7 +5,7 @@ set -u
 GODOT="${1:-godot}"
 cd "$(dirname "$0")/.."
 status=0
-for suite in test_item_parser test_fighters test_stronghold test_war test_forge test_library test_defense test_economy test_coop; do
+for suite in test_item_parser test_fighters test_stronghold test_opening test_war test_forge test_library test_defense test_economy test_coop; do
 	log="$(mktemp)"
 	timeout -s KILL 180 "$GODOT" --headless --path . -s "res://tests/$suite.gd" >"$log" 2>&1
 	code=$?

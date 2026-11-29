@@ -18,7 +18,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 8
+const SAVE_VERSION := 9
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -33,6 +33,12 @@ const DOUBLE_PRESS_SECONDS := 15.0
 const STARTING_GOLD := 100.0
 const STARTING_RESOURCES := {"provisions": 60, "timber": 50, "stone": 0, "iron": 0}
 const STARTING_COMPANY := ["farmhand", "poacher", "witch"]
+## A new game as the story tells it (new_game): one castaway, a burned tavern and barracks, a little food,
+## no timber. The wreck on the shore gives the timber to rebuild, and a second survivor.
+const OPENING := {"gold": 80.0, "resources": {"provisions": 20, "timber": 0, "stone": 0, "iron": 0}, "company": ["castaway"]}
+## For a player with no PoE2 item at hand yet: a plain club from the wreck (take_club), read like a Ctrl+B copy.
+const CLUB_TEXT := "Item Class: One Hand Maces\nRarity: Normal\nWooden Club\n--------\nPhysical Damage: 6-10\n" \
+	+ "Critical Hit Chance: 5.00%\nAttacks per Second: 1.45\n--------\nRequires: Level 1\n--------\nItem Level: 1"
 const PROVISION_PRICE := StrongholdRules.KITCHEN_PRICE
 ## Fighters at home eat from the stores. Fighters on a raid eat what they packed.
 const FOOD_PER_FIGHTER_HOUR := 1.5
@@ -81,8 +87,20 @@ var _pending := {}
 func _ready() -> void:
 	_rng.randomize()
 	local_player = own_name()
-	if _test_run or not load_game():
+	_load_or_start()
+
+
+## This PC's own stronghold: the save, or a new game from the shore when there is none. Test runs start plain.
+func _load_or_start() -> void:
+	if _test_run:
 		state = new_state()
+	elif not load_game():
+		state = new_game()
+
+
+## True when this PC has a stronghold saved (the title screen offers Continue).
+func has_save() -> bool:
+	return FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(SAVE_PATH + ".tmp")
 
 
 func _process(delta: float) -> void:
@@ -251,6 +269,11 @@ func buy_back(item_id: String) -> Dictionary:
 
 
 ## Puts on every armory item that makes this fighter stronger, best first.
+## No PoE2 item at hand yet: the club from the wreck goes to the armory, once.
+func take_club() -> Dictionary:
+	return apply({"type": "take_club"})
+
+
 func equip_best(fighter_id: String) -> Dictionary:
 	return apply({"type": "equip_best", "fighter": fighter_id})
 
@@ -357,6 +380,8 @@ func _apply(action: Dictionary) -> Dictionary:
 			result = _buy_back(str(action.item))
 		"equip_best":
 			result = _equip_best(action.fighter)
+		"take_club":
+			result = _take_club()
 		_:
 			result = {"ok": false}
 	if result.get("ok", false):
@@ -435,8 +460,7 @@ func leave_mirror() -> void:
 	forward_action = Callable()
 	_pending.clear()
 	local_player = own_name()
-	if _test_run or not load_game():
-		state = new_state()
+	_load_or_start()
 	_difficulty_cache.clear()
 	changed.emit()
 
@@ -660,6 +684,16 @@ func location_open(location_id: String) -> bool:
 		return false
 	var needs: String = WorldRules.LOCATIONS[location_id].get("requires", "")
 	return needs == "" or state.world[needs].beaten > 0
+
+
+## A one-fight place (the wreck) after its fight: picked clean, nothing more to send a warband for.
+func cleared(location_id: String) -> bool:
+	return WorldRules.LOCATIONS.get(location_id, {}).get("once", false) and int(state.world.get(location_id, {}).get("beaten", 0)) > 0
+
+
+## A warband is on its way to this place or back from it.
+func run_to(location_id: String) -> bool:
+	return state.runs.values().any(func(run: Dictionary) -> bool: return run.get("location", "") == location_id)
 
 
 ## A region opens when its gate place is taken and the war table reaches far enough.
@@ -992,7 +1026,8 @@ func unread_news(seen_id: int) -> int:
 
 # --- Action handlers: armory and company --------------------------------------
 
-func _add_item(item: Dictionary, by: String) -> Dictionary:
+## from_poe: false for things the game hands out (the wreck's club), which do not count as items sent.
+func _add_item(item: Dictionary, by: String, from_poe: bool = true) -> Dictionary:
 	var fingerprint := _fingerprint(item)
 	var now := Time.get_unix_time_from_system()
 	if state.seen.has(fingerprint):
@@ -1029,8 +1064,9 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 		state.armory.erase(stored.id)
 		stored = into
 
-	state.stats.items_sent += 1
-	state.stats.by_player[by] = state.stats.by_player.get(by, 0) + 1
+	if from_poe:
+		state.stats.items_sent += 1
+		state.stats.by_player[by] = state.stats.by_player.get(by, 0) + 1
 
 	var event := {
 		"item_id": stored.id, "name": stored.name, "rarity": stored.rarity,
@@ -1079,6 +1115,16 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 ## How many of a currency stack are new. In PoE2 every pickup joins the same stack, so Ctrl+B on it again
 ## shows the whole stack: only the growth since the last time counts. A smaller stack (some were spent in
 ## PoE2) counts as one. -1 for anything that is not a stack of currency; 0 when nothing is new.
+func _take_club() -> Dictionary:
+	if int(state.stats.get("club", 0)) > 0:
+		return {"ok": false, "reason": "The club from the wreck is already in the armory."}
+	var club := PoeItemParser.parse(CLUB_TEXT)
+	var result := _add_item(club, _actor if _actor != "" else local_player, false)
+	if result.get("ok", false):
+		state.stats.club = 1
+	return result
+
+
 func _currency_count(item: Dictionary) -> int:
 	if not ItemRules.is_currency(item) or int(item.get("max_stack", 1)) <= 1:
 		return -1
@@ -1265,6 +1311,7 @@ func _build(plot: int, kind: String) -> Dictionary:
 	state.buildings[building_id] = {"kind": kind, "level": 0, "plot": plot, "workers": 0, "build": {}}
 	_start_build(building_id, 1)
 	state.stats.built += 1
+	state.stats.plots_built += 1
 	return {"ok": true, "building": building_id}
 
 
@@ -1296,9 +1343,10 @@ func _cancel_build(building_id: String) -> Dictionary:
 		else:
 			# A refund may go past the storage cap: you get back exactly what you paid.
 			state.resources[key] = int(state.resources[key]) + int(price[key])
-	if int(b.level) == 0:
+	if int(b.level) == 0 and int(b.plot) >= 0:
 		state.buildings.erase(building_id)
 	else:
+		# A core building stays: a ruin whose rebuild was called off is still a ruin.
 		b.build = {}
 	return {"ok": true}
 
@@ -1381,6 +1429,9 @@ func _finish_build(building_id: String) -> void:
 			StrongholdRules.plots(state), _plural(settlers, "new worker")], "keep", {"tab": "Stronghold", "building": building_id}, {},
 			[["icon", "keep"], ["text", StrongholdRules.stage(state)], ["icon", "worker"], ["word", "+%d" % settlers, "good"]])
 		return
+	if b.level == 1 and int(b.plot) < 0:
+		_rebuilt(building_id)
+		return
 	var moved := 0
 	if StrongholdRules.BUILDINGS[b.kind].has("makes"):
 		moved = mini(StrongholdRules.workers_free(state), StrongholdRules.slots(state, building_id) - int(b.workers))
@@ -1392,6 +1443,22 @@ func _finish_build(building_id: String) -> void:
 	var built_icon := StrongholdRules.icon(b.kind, int(b.level))
 	_news(text, "built", {"tab": "Stronghold", "building": building_id}, {},
 		[["cell", built_icon.x, built_icon.y], ["text", title], ["word", "built" if b.level == 1 else "level %d" % b.level, "good"]])
+
+
+## A ruined core building stands again. The tavern opens its doors at once.
+func _rebuilt(building_id: String) -> void:
+	var b: Dictionary = state.buildings[building_id]
+	var title := StrongholdRules.building_name(b.kind)
+	var text := "The %s stands again." % title.to_lower()
+	match b.kind:
+		"tavern":
+			_refresh_tavern(true)
+			text += " New faces already came looking for work."
+		"barracks":
+			text += " %d beds now, and fighters at home drill again." % StrongholdRules.beds(state)
+	var built_icon := StrongholdRules.icon(b.kind, 1)
+	var link := {"tab": "Tavern"} if b.kind == "tavern" else {"tab": "Stronghold", "building": building_id}
+	_news(text, "built", link, {}, [["cell", built_icon.x, built_icon.y], ["text", title], ["word", "rebuilt", "good"]])
 
 
 func _treat(fighter_id: String, item_id: String) -> Dictionary:
@@ -2104,7 +2171,12 @@ func _send_run(location_id: String, members: Array) -> Dictionary:
 		return {"ok": false}
 	if not location_open(location_id):
 		return {"ok": false, "reason": locked_reason(location_id)}
-	return _launch(location_id, WorldRules.LOCATIONS[location_id], members)
+	var loc: Dictionary = WorldRules.LOCATIONS[location_id]
+	if cleared(location_id):
+		return {"ok": false, "reason": "%s is picked clean. Nothing is left there to fight for." % loc.name}
+	if loc.get("once", false) and run_to(location_id):
+		return {"ok": false, "reason": "A warband is already on its way to %s." % loc.name}
+	return _launch(location_id, loc, members)
 
 
 ## Sends a warband to a map place or an expedition. The fight is rolled now and shown when they are back.
@@ -2195,8 +2267,16 @@ func _finish_run(run_id: String) -> void:
 			place.beaten += 1
 			if place.beaten == 1 and run.location in WorldRules.CASTLES:
 				_raise_banner(run.location)
-			state.raid.threat[run.location] = float(state.raid.threat.get(run.location, 0.0)) + RaidRules.threat_for_win(int(loc.tier))
+			if not loc.get("harmless", false):
+				state.raid.threat[run.location] = float(state.raid.threat.get(run.location, 0.0)) + RaidRules.threat_for_win(int(loc.tier))
 		place.scouted = true
+	# The story's first fight: once the drowned are off the shore, a second survivor crawls out of the wreck.
+	var survivor := {}
+	if on_map and result.outcome == "victory" and run.location == "shore" and int(place.beaten) == 1 \
+			and str(state.get("start", "")) == "shore":
+		survivor = _survivor()
+		result.notes.append("%s crawled out of the wreck%s." % [survivor.name,
+			" and joins the company" if survivor.joined else ". No bed is free, so they wait at the tavern"])
 
 	var xp_share: float = {"victory": 1.0, "retreat": 0.5}.get(result.outcome, 0.3)
 	var lines: Array = []
@@ -2251,7 +2331,28 @@ func _finish_run(run_id: String) -> void:
 		parts.append(["word", str(wounded), "bad"])
 	_news(text, {"victory": "win", "retreat": "loss", "defeat": "loss"}[result.outcome],
 		{"tab": "War Table", "reports": true}, again, parts)
+	if not survivor.is_empty():
+		_news("%s crawled out of the wreck. %s" % [survivor.name, "Another pair of hands for the company." if survivor.joined
+			else "No bed is free, so they wait at the tavern."], "info",
+			{"tab": "Company", "fighter": survivor.id} if survivor.joined else {"tab": "Tavern"}, {},
+			[["face", "castaway", _first(survivor.name)], ["word", "survived", "good"]])
 	run_finished.emit(report)
+
+
+## A second castaway from the wreck: joins at once when a bed is free, else waits at the tavern for free.
+## {"name", "id", "joined"}.
+func _survivor() -> Dictionary:
+	var names: Array = []
+	for f in state.fighters.values():
+		names.append(f.name)
+	var recruit := CompanyRules.new_recruit(_rng, "castaway", names)
+	if state.fighters.size() < beds():
+		recruit.id = "f%d" % state.next_fighter_id
+		state.next_fighter_id += 1
+		state.fighters[recruit.id] = recruit
+		return {"name": recruit.name, "id": recruit.id, "joined": true}
+	state.tavern.pool.push_front(recruit)
+	return {"name": recruit.name, "id": "", "joined": false}
 
 
 ## A taken castle leaves its banner. It counts in the trophy hall and opens the next region.
@@ -2267,8 +2368,10 @@ func _raise_banner(location_id: String) -> void:
 	_news(text, "keep", {"tab": "War Table"})
 
 
-func _refresh_tavern() -> void:
-	var keep: Array = state.tavern.pool.filter(func(r: Dictionary) -> bool: return r.background == "captive")
+## New faces at the tavern. Captives and castaways stay until hired. opening: the tavern was just rebuilt, so
+## the first face is a cheap local everybody can afford.
+func _refresh_tavern(opening: bool = false) -> void:
+	var keep: Array = state.tavern.pool.filter(func(r: Dictionary) -> bool: return r.background in ["captive", "castaway"])
 	var names: Array = []
 	for f in state.fighters.values():
 		names.append(f.name)
@@ -2276,7 +2379,8 @@ func _refresh_tavern() -> void:
 		names.append(r.name)
 	var pool: Array = keep.duplicate()
 	while pool.size() < StrongholdRules.tavern_faces(state) + keep.size():
-		var recruit := CompanyRules.new_recruit(_rng, "", names)
+		var cheap: String = ["farmhand", "poacher", "deserter"][_rng.randi() % 3] if opening and pool.size() == keep.size() else ""
+		var recruit := CompanyRules.new_recruit(_rng, cheap, names)
 		if _rng.randf() < StrongholdRules.veteran_chance(state):
 			_make_veteran(recruit)
 		names.append(recruit.name)
@@ -2354,11 +2458,14 @@ func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary
 
 # --- State, save and load ---------------------------------------------------
 
-func new_state() -> Dictionary:
+## The plain starting state the tests build on: three fighters and every core building standing.
+## A real new game starts from the story instead: see new_game().
+func new_state(company: Array = STARTING_COMPANY) -> Dictionary:
 	var now := Time.get_unix_time_from_system()
 	var fresh := {
 		"version": SAVE_VERSION,
 		"name": "Our Stronghold",
+		"start": "classic",
 		"clock": 0.0,
 		"gold": STARTING_GOLD,
 		"resources": STARTING_RESOURCES.duplicate(),
@@ -2391,7 +2498,7 @@ func new_state() -> Dictionary:
 		"last_tick": now,
 	}
 	var names: Array = []
-	for background in STARTING_COMPANY:
+	for background in company:
 		var recruit := CompanyRules.new_recruit(_rng, background, names)
 		names.append(recruit.name)
 		recruit.id = "f%d" % fresh.next_fighter_id
@@ -2400,10 +2507,42 @@ func new_state() -> Dictionary:
 	return fresh
 
 
+## A new game as the story starts it: one castaway on the shore below a burned fort, the tavern and barracks in
+## ruins, a little food and no timber. The guide (GuideRules) walks from there.
+func new_game(stronghold_name: String = "") -> Dictionary:
+	var fresh := new_state(OPENING.company)
+	fresh.start = "shore"
+	if stronghold_name.strip_edges() != "":
+		fresh.name = stronghold_name.strip_edges()
+	fresh.gold = float(OPENING.gold)
+	fresh.resources = OPENING.resources.duplicate()
+	fresh.buildings = StrongholdRules.new_buildings(StrongholdRules.RUINS)
+	var first: Dictionary = fresh.fighters.values()[0]
+	fresh.news = [{"id": fresh.next_news_id, "text": "You and %s washed up below a burned fort. The drowned walk the beach." % first.name,
+		"kind": "info", "at": 0.0, "link": {"tab": "Company", "fighter": first.id}, "action": {},
+		"parts": [["face", first.background, first.name.split(" ")[0]], ["text", "washed up"]]}]
+	fresh.next_news_id += 1
+	return fresh
+
+
+## Starts over from the shore with a new name. The old save is kept as a copy, never deleted.
+func start_new_game(stronghold_name: String = "") -> void:
+	if net_role == "client":
+		return
+	if FileAccess.file_exists(SAVE_PATH) and not _test_run:
+		_keep_aside(SAVE_PATH, "before-new")
+	state = new_game(stronghold_name)
+	away_report = {}
+	_glance_last = ""
+	time_scale = 1.0
+	save_game()
+	changed.emit()
+
+
 ## Counters. The first-steps guide reads equips, runs_sent, reports_read and hired.
 static func new_stats() -> Dictionary:
 	return {"items_sent": 0, "gold_earned": 0.0, "by_player": {}, "equips": 0, "runs_sent": 0, "reports_read": 0, "hired": 0,
-		"built": 0, "crafted": 0}
+		"built": 0, "crafted": 0, "plots_built": 0, "club": 0}
 
 
 func _new_world() -> Dictionary:
@@ -2414,11 +2553,7 @@ func _new_world() -> Dictionary:
 
 
 func reset() -> void:
-	if net_role == "client":
-		return
-	state = new_state()
-	save_game()
-	changed.emit()
+	start_new_game()
 
 
 ## Writes a temp file first and then swaps it in, so a crash mid-save never leaves a broken save.

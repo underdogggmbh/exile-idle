@@ -2,22 +2,32 @@ class_name GuideRules
 extends RefCounted
 ## First steps for a new player, one at a time, then goals that mix raids and the stronghold.
 ## Read from the game state, so it can never get out of step with what the player did.
+## A game from the shore (state.start "shore", see Stronghold.new_game) walks the story: arm the castaway,
+## clear the drowned off the wreck, rebuild the tavern with its timber, hire, raid, build. Older saves
+## ("classic") skip the shore steps.
 
 ## Each step: the sentence (tooltip), a short line of 2 to 4 words for the strip, and its icon. The guide's
 ## beacon brackets the exact control to click (screens answer guide_rect(step id)).
 const STEPS := [
-	{"id": "item", "text": "Hover an item in PoE2 and press %s", "short": "%s an item in PoE2", "cell": Vector2i(45, 6),
-		"link": {"tab": "Company"}},
-	{"id": "equip", "text": "Equip an item on a fighter", "short": "Equip it", "cell": Tiles.UPGRADE, "link": {"tab": "Company"}},
-	{"id": "raid", "text": "Send a warband to Millbrook Farm", "short": "Raid Millbrook", "cell": Tiles.WARBAND,
+	{"id": "item", "text": "Hover an item in PoE2 and press %s. It lands here and arms your company", "short": "%s an item in PoE2",
+		"cell": Vector2i(45, 6), "link": {"tab": "Company"}},
+	{"id": "equip", "text": "Equip it on a fighter", "short": "Equip it", "cell": Tiles.UPGRADE, "link": {"tab": "Company"}},
+	{"id": "shore", "text": "Send a warband to clear the drowned off the wreck", "short": "Clear the wreck", "cell": Tiles.WARBAND,
+		"link": {"tab": "War Table", "location": "shore"}},
+	{"id": "report", "text": "Read the report when the warband is back", "short": "Read the report", "cell": Tiles.REPORT,
+		"link": {"tab": "War Table", "reports": true}},
+	{"id": "tavern", "text": "Rebuild the tavern with timber from the wreck, so people come looking for work",
+		"short": "Rebuild the tavern", "cell": Tiles.TAVERN, "link": {"tab": "Stronghold", "building": "tavern"}},
+	{"id": "hire", "text": "Hire one more fighter at the tavern", "short": "Hire a fighter", "cell": Tiles.PERSON,
+		"link": {"tab": "Tavern"}},
+	{"id": "raid", "text": "Send a warband to Millbrook Farm", "short": "Raid Millbrook", "cell": Vector2i(1, 20),
 		"link": {"tab": "War Table", "location": "millbrook"}},
 	{"id": "build", "text": "Build a lumber camp on an empty plot", "short": "Build a lumber camp", "cell": Tiles.BUILDER,
 		"link": {"tab": "Stronghold", "empty_plot": true}},
-	{"id": "report", "text": "Read the report when the warband is back", "short": "Read the report", "cell": Tiles.REPORT,
-		"link": {"tab": "War Table", "reports": true}},
-	{"id": "hire", "text": "Hire one more fighter at the tavern", "short": "Hire a fighter", "cell": Tiles.TAVERN,
-		"link": {"tab": "Tavern"}},
 ]
+
+## Saves from before the shore start keep their old six steps, in their old order.
+const CLASSIC_STEPS := ["item", "equip", "raid", "build", "report", "hire"]
 
 const BUILD_GOALS := {
 	"forge": "Build a forge: salvage spare gear for iron, craft with your orbs",
@@ -28,7 +38,7 @@ const BUILD_GOALS := {
 
 ## After the first steps, in order. Done goals are skipped, whatever order they were reached in.
 const GOALS := [
-	["take", "wolfwood"], ["keep", 2], ["walls", 2], ["build", "forge"], ["craft"], ["take", "ashford"], ["take", "hideout"],
+	["rebuild", "barracks"], ["take", "wolfwood"], ["keep", 2], ["walls", 2], ["build", "forge"], ["craft"], ["take", "ashford"], ["take", "hideout"],
 	["build", "library"], ["build", "market"], ["keep", 3],
 	["take", "crypt"], ["take", "stonewatch"], ["take", "redcliff"], ["build", "trophy_hall"], ["war_table", 2], ["take", "ember_village"],
 	["keep", 4], ["take", "blackfort"], ["war_table", 3], ["take", "stormhold"], ["take", "frostspire"],
@@ -37,15 +47,25 @@ const GOALS := [
 
 static func step_done(state: Dictionary, step_id: String) -> bool:
 	var stats: Dictionary = state.stats
+	var shore := from_shore(state)
 	match step_id:
 		"item":
-			return int(stats.items_sent) > 0
+			return int(stats.items_sent) > 0 or int(stats.get("club", 0)) > 0
 		"equip":
 			return int(stats.get("equips", 0)) > 0
+		"shore":
+			return not shore or int(state.world.get("shore", {}).get("beaten", 0)) > 0 or state.runs.values().any(
+				func(run: Dictionary) -> bool: return run.get("location", "") == "shore")
+		"tavern":
+			# Done once the rebuild starts: the hire step then waits for it on the tavern screen.
+			return not StrongholdRules.is_ruin(state, "tavern") or not state.buildings.tavern.build.is_empty()
 		"raid":
-			return int(stats.get("runs_sent", 0)) > 0
+			if not shore:
+				return int(stats.get("runs_sent", 0)) > 0
+			return int(state.world.millbrook.beaten) > 0 or state.runs.values().any(func(run: Dictionary) -> bool:
+				return run.get("location", "") == "millbrook")
 		"build":
-			return int(stats.get("built", 0)) > 0
+			return int(stats.get("plots_built" if shore else "built", 0)) > 0
 		"report":
 			return int(stats.get("reports_read", 0)) > 0
 		"hire":
@@ -53,22 +73,62 @@ static func step_done(state: Dictionary, step_id: String) -> bool:
 	return true
 
 
+## The first steps this game walks: all of them from the shore, the old six for older saves.
+static func steps_for(state: Dictionary) -> Array:
+	if from_shore(state):
+		return STEPS
+	var out: Array = []
+	for id in CLASSIC_STEPS:
+		for step in STEPS:
+			if step.id == id:
+				out.append(step)
+	return out
+
+
+## A game that started on the shore (the story), not an older save that started with three fighters.
+static func from_shore(state: Dictionary) -> bool:
+	return str(state.get("start", "classic")) == "shore"
+
+
+## The step's words with what the state says: who washed up, when the tavern stands.
+static func _words(state: Dictionary, step: Dictionary) -> Array:
+	var text: String = step.text
+	var short: String = step.short
+	match step.id:
+		"hire":
+			if StrongholdRules.is_ruin(state, "tavern"):
+				text = "Hire a fighter once the tavern stands again"
+		"shore":
+			if state.fighters.size() == 1:
+				var who: String = str(state.fighters.values()[0].name).split(" ")[0]
+				text = "Send %s to clear the drowned off the wreck. Its timber rebuilds the fort" % who
+	return [text, short]
+
+
 ## What to show now: {"kind": "step" | "goal" | "done", "id", "text", "short", "cell", "link", "number", "count"}.
 ## text is the full sentence (tooltip), short the 2 to 4 words the strip shows next to cell.
 ## hotkey_works: false when the Ctrl+B helper is off, so step one points at the paste button instead.
 static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: bool = true) -> Dictionary:
-	for i in STEPS.size():
-		var step: Dictionary = STEPS[i]
+	var steps := steps_for(state)
+	for i in steps.size():
+		var step: Dictionary = steps[i]
 		if step_done(state, step.id):
 			continue
-		var text: String = step.text
-		var short: String = step.short
+		var words := _words(state, step)
+		var text: String = words[0]
+		var short: String = words[1]
 		if step.id == "item":
 			text = text % hotkey if hotkey_works else "Copy an item in PoE2 with Ctrl+C, then click Paste item"
 			short = short % hotkey if hotkey_works else "Ctrl+C an item, then Paste"
 		return {"kind": "step", "id": step.id, "text": text, "short": short, "cell": step.cell, "link": step.link,
-			"number": i + 1, "count": STEPS.size()}
+			"number": i + 1, "count": steps.size()}
 	for goal in GOALS:
+		if goal[0] == "rebuild" and StrongholdRules.is_ruin(state, goal[1]) and state.buildings[goal[1]].build.is_empty():
+			var what := StrongholdRules.building_name(goal[1]).to_lower()
+			return {"kind": "goal", "id": "rebuild_" + goal[1],
+				"text": "Rebuild the %s: %s" % [what, StrongholdRules.effect_text(goal[1], 1).to_lower()],
+				"short": "Rebuild the %s" % what, "cell": StrongholdRules.icon(goal[1], 1),
+				"link": {"tab": "Stronghold", "building": goal[1]}}
 		if goal[0] == "take" and int(state.world[goal[1]].beaten) == 0:
 			var loc: Dictionary = WorldRules.LOCATIONS[goal[1]]
 			return {"kind": "goal", "id": goal[1], "text": "Take %s (tier %d)" % [loc.name, loc.tier], "short": "Take %s" % loc.name,

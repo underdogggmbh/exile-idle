@@ -6,6 +6,8 @@ extends RefCounted
 ## Base numbers at tier 1. "damage" is damage per second by type; "spell" hits can't be evaded.
 ## icon is a 1-Bit Pack cell.
 const ENEMIES := {
+	# The drowned: the shore below the stronghold, where the story starts. Weak and slow, they hit nobody hard.
+	"drowned": {"name": "Drowned", "row": "front", "life": 16, "damage": {"physical": 2.0}, "accuracy": 50, "armour": 0, "evasion": 0, "resists": {"cold": 30}, "icon": Vector2i(27, 6)},
 	"militia": {"name": "Militia", "row": "front", "life": 24, "damage": {"physical": 3.0}, "accuracy": 80, "armour": 10, "evasion": 20, "resists": {}, "icon": Vector2i(25, 0)},
 	"bandit": {"name": "Bandit", "row": "front", "life": 30, "damage": {"physical": 4.0}, "accuracy": 100, "armour": 15, "evasion": 60, "resists": {}, "icon": Vector2i(27, 1)},
 	"archer": {"name": "Archer", "row": "back", "life": 20, "damage": {"physical": 4.5}, "accuracy": 140, "armour": 0, "evasion": 80, "resists": {}, "icon": Vector2i(30, 1)},
@@ -54,7 +56,12 @@ const CASTLES := ["redcliff", "blackfort", "frostspire"]
 
 ## travel = minutes one way. loot = base amounts at full plunder. cell = position on the region's map
 ## (14 x 13 tiles). requires = a place you must take first. region = which map it is on.
+## harmless = nobody there strikes back (no anger for raids on the stronghold). once = one fight only: taken,
+## the place is picked clean for good (Stronghold.cleared).
 const LOCATIONS := {
+	"shore": {"name": "The Wreck", "kind": "shore", "tier": 1, "travel": 1, "cell": Vector2i(1, 8), "harmless": true, "once": true,
+		"enemies": [["drowned", 2]], "loot": {"timber": 40, "provisions": 12, "gold": 8}, "captive": 0.0,
+		"text": "Where your ship broke. The drowned still walk the beach, and the hull is good timber."},
 	"millbrook": {"name": "Millbrook Farm", "kind": "farm", "tier": 1, "travel": 4, "cell": Vector2i(5, 9),
 		"enemies": [["militia", 3]], "loot": {"gold": 25, "provisions": 30}, "captive": 0.3,
 		"text": "A farm with more pitchforks than sense."},
@@ -136,7 +143,7 @@ const EXPEDITION_BASE_TIER := 4
 const KIND_ICONS := {
 	"farm": Vector2i(1, 20), "caravan": Vector2i(8, 6), "forest": Vector2i(2, 1), "village": Vector2i(0, 19),
 	"camp": Vector2i(7, 20), "ruins": Vector2i(1, 14), "tower": Vector2i(2, 19), "castle": Vector2i(5, 19),
-	"mine": Vector2i(1, 11), "cave": Vector2i(12, 1), "expedition": Vector2i(46, 5),
+	"mine": Vector2i(1, 11), "cave": Vector2i(12, 1), "expedition": Vector2i(46, 5), "shore": Vector2i(9, 19),
 }
 
 ## Plunder: a place gives full loot at 1.0. Each victory takes PLUNDER_TAKEN, and it recovers over time.

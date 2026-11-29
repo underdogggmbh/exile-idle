@@ -179,7 +179,7 @@ const PORTRAITS := {
 	"hedge_knight": [Vector2i(28, 0), Color.WHITE], "witch": [Vector2i(24, 1), Color8(210, 170, 230)],
 	"deserter": [Vector2i(26, 0), Color.WHITE], "brawler": [Vector2i(24, 3), Color.WHITE],
 	"monk": [Vector2i(25, 4), Color8(235, 225, 200)], "sellsword": [Vector2i(31, 3), Color.WHITE],
-	"captive": [Vector2i(24, 0), Color8(200, 190, 185)],
+	"captive": [Vector2i(24, 0), Color8(200, 190, 185)], "castaway": [Vector2i(24, 4), Color8(170, 205, 215)],
 }
 
 ## One icon per orb, like PoE2's currency tab.

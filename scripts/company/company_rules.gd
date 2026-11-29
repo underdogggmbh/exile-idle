@@ -40,6 +40,8 @@ const BACKGROUNDS := {
 		"text": "Quiet, patient, unexpectedly fast."},
 	"sellsword": {"name": "Sellsword", "str": [18, 24], "dex": [18, 24], "int": [12, 16], "life": [56, 64], "wage": [24, 32], "fee": 160,
 		"text": "A professional. Expects to be paid like one."},
+	"castaway": {"name": "Castaway", "str": [14, 20], "dex": [12, 18], "int": [8, 12], "life": [48, 54], "wage": [3, 5], "fee": 0,
+		"text": "Washed up from the same wreck as you. Works for food and a roof."},
 	"captive": {"name": "Captive", "str": [10, 18], "dex": [10, 18], "int": [6, 14], "life": [40, 50], "wage": [4, 6], "fee": 10,
 		"text": "Taken on a raid. Fights for food and a second chance."},
 }

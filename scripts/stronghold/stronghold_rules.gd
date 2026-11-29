@@ -4,7 +4,8 @@ extends RefCounted
 ## Pure functions of the state, so host and client always agree. Pacing is checked by tests/test_economy.gd.
 ##
 ## state.buildings: id -> {"kind", "level", "plot", "workers", "build"}. Core buildings use their kind as id
-## and plot -1; plot buildings use "p<plot>". level 0 means the first construction is still going.
+## and plot -1; plot buildings use "p<plot>". level 0 means the first construction is still going, or for a
+## core building that it is a ruin (a new game starts with the tavern and barracks burned, see RUINS).
 ## build is {} or {"to": level, "start": clock, "end": clock, "cost": {...}}.
 
 const RESOURCES := ["provisions", "timber", "stone", "iron"]
@@ -14,6 +15,13 @@ const CORE := ["keep", "barracks", "tavern", "war_table", "walls"]
 const PLOT_KINDS := ["lumber_camp", "farm", "quarry", "infirmary", "forge", "library", "market", "trophy_hall"]
 ## Laborers the company starts with. More come from keep upgrades and captives put to work.
 const STARTING_WORKERS := 4
+## Core buildings a new game starts as ruins (level 0). costs[0] and minutes[0] rebuild them, and RUIN says
+## what the ruin still does: survivors sleep by the fire, nobody comes to a burned tavern.
+const RUINS := ["tavern", "barracks"]
+const RUIN := {
+	"barracks": {"beds": 3, "drill": 0.5, "text": "A fallen ruin. Room by the fire for %d to sleep."},
+	"tavern": {"faces": 0, "refresh": 60, "veterans": 0.0, "text": "A burned ruin. Nobody comes looking for work."},
+}
 
 ## levels[i] is what level i+1 does. costs[i] and minutes[i] reach level i+1 (index 0 builds it).
 ## keep[i] is the keep level needed for level i+1.
@@ -36,9 +44,9 @@ const BUILDINGS := {
 		"name": "Barracks", "icon": Vector2i(8, 20),
 		"text": "Beds for fighters. Fighters at home drill here for XP.",
 		"levels": [{"beds": 6, "drill": 1.0}, {"beds": 8, "drill": 1.25}, {"beds": 10, "drill": 1.5}, {"beds": 12, "drill": 1.75}],
-		"costs": [{}, {"gold": 100, "timber": 60}, {"gold": 250, "timber": 120, "stone": 60},
+		"costs": [{"gold": 30, "timber": 30}, {"gold": 100, "timber": 60}, {"gold": 250, "timber": 120, "stone": 60},
 			{"gold": 500, "timber": 200, "stone": 150, "iron": 40}],
-		"minutes": [0, 12, 25, 45],
+		"minutes": [4, 12, 25, 45],
 		"keep": [0, 0, 2, 3],
 	},
 	"tavern": {
@@ -46,8 +54,8 @@ const BUILDINGS := {
 		"text": "New faces looking for work. Captives from raids wait here too.",
 		"levels": [{"faces": 4, "refresh": 60, "veterans": 0.0}, {"faces": 5, "refresh": 45, "veterans": 0.0},
 			{"faces": 6, "refresh": 30, "veterans": 0.4}],
-		"costs": [{}, {"gold": 80, "timber": 40}, {"gold": 220, "timber": 100, "stone": 60}],
-		"minutes": [0, 10, 25],
+		"costs": [{"gold": 20, "timber": 30}, {"gold": 80, "timber": 40}, {"gold": 220, "timber": 100, "stone": 60}],
+		"minutes": [2, 10, 25],
 		"keep": [0, 0, 2],
 	},
 	"war_table": {
@@ -163,11 +171,18 @@ const SELL_MULTIPLIER := 4 ## selling an item pays value x this
 const DRILL_MASTER := {"per_fighter": 25, "least": 75, "minutes": 60, "max_minutes": 180, "speed": 3.0}
 
 
-static func new_buildings() -> Dictionary:
+## The core buildings. ruins: kinds that start burned (level 0), as in a new game from the shore.
+static func new_buildings(ruins: Array = []) -> Dictionary:
 	var out := {}
 	for kind in CORE:
-		out[kind] = {"kind": kind, "level": 1, "plot": -1, "workers": 0, "build": {}}
+		out[kind] = {"kind": kind, "level": 0 if kind in ruins else 1, "plot": -1, "workers": 0, "build": {}}
 	return out
+
+
+## A core building that is still a ruin (it may be under reconstruction).
+static func is_ruin(state: Dictionary, kind: String) -> bool:
+	var b: Dictionary = state.buildings.get(kind, {})
+	return not b.is_empty() and int(b.plot) < 0 and int(b.level) <= 0
 
 
 static func building_name(kind: String) -> String:
@@ -243,24 +258,31 @@ static func gold_per_minute(state: Dictionary) -> float:
 
 # --- Core buildings -----------------------------------------------------------
 
+## What a core building does now: its level's numbers, or RUIN's while it is a ruin.
+static func core_info(state: Dictionary, kind: String) -> Dictionary:
+	if is_ruin(state, kind) and RUIN.has(kind):
+		return RUIN[kind]
+	return info(kind, maxi(1, level(state, kind)))
+
+
 static func beds(state: Dictionary) -> int:
-	return info("barracks", maxi(1, level(state, "barracks"))).beds
+	return core_info(state, "barracks").beds
 
 
 static func drill_multiplier(state: Dictionary) -> float:
-	return info("barracks", maxi(1, level(state, "barracks"))).drill
+	return core_info(state, "barracks").drill
 
 
 static func tavern_faces(state: Dictionary) -> int:
-	return info("tavern", maxi(1, level(state, "tavern"))).faces
+	return core_info(state, "tavern").faces
 
 
 static func tavern_refresh_minutes(state: Dictionary) -> float:
-	return float(info("tavern", maxi(1, level(state, "tavern"))).refresh)
+	return float(core_info(state, "tavern").refresh)
 
 
 static func veteran_chance(state: Dictionary) -> float:
-	return info("tavern", maxi(1, level(state, "tavern"))).veterans
+	return core_info(state, "tavern").veterans
 
 
 static func warbands(state: Dictionary) -> int:
@@ -437,6 +459,8 @@ static func anything_to_build(state: Dictionary) -> bool:
 
 ## What a building does at a level, in one short line.
 static func effect_text(kind: String, lvl: int) -> String:
+	if lvl <= 0 and RUIN.has(kind):
+		return str(RUIN[kind].text).replace("%d", str(RUIN[kind].get("beds", 0)))
 	if lvl <= 0:
 		return "Not built yet."
 	var d := info(kind, lvl)
@@ -489,6 +513,11 @@ static func effect_text(kind: String, lvl: int) -> String:
 ## What a building does at a level as icons and numbers, for the panel's now and next, the map's hover and
 ## the build list: [{"key", "icon", "value", "num", "tip"}]. num compares levels; value is what shows.
 static func effect_stats(kind: String, lvl: int) -> Array:
+	if lvl <= 0 and kind == "barracks":
+		return [{"key": "beds", "icon": Tiles.BED, "value": str(RUIN.barracks.beds), "num": float(RUIN.barracks.beds),
+			"tip": "Beds: one fighter each. In the ruin they sleep by the fire."}]
+	if lvl <= 0 and kind == "tavern":
+		return [{"key": "faces", "icon": Tiles.PERSON, "value": "0", "num": 0.0, "tip": "Nobody comes to a burned tavern"}]
 	if lvl <= 0:
 		return []
 	var d := info(kind, lvl)
