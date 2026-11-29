@@ -86,6 +86,10 @@ func _crafting_in_the_stronghold() -> void:
 	check("it has one new mod", ItemCraft.mod_count(armour), 1)
 	check("one orb is used", int(s.armory[transmute_id].stack_size), 1)
 	check("a second transmute does not fit", hold.craft(armour_id, transmute_id).ok, false)
+	var more: Dictionary = hold.add_item(PoeItemParser.parse(orb_text("Orb of Transmutation", 3)), "Dani")
+	check("new orbs join the stack", more.event.item_id, transmute_id)
+	check("the stack grows", int(s.armory[transmute_id].stack_size), 4)
+	check("the stack count survives a save", int(hold._normalize(JSON.parse_string(JSON.stringify(s))).armory[transmute_id].stack_size), 4)
 	check("the item version changed, so stats refresh", int(armour.version) > 1, true)
 
 	var exalt_id: String = hold.add_item(PoeItemParser.parse(orb_text("Exalted Orb", 1)), "Dani").event.item_id

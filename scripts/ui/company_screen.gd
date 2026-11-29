@@ -17,10 +17,6 @@ const DOLL := [
 	["gloves", "belt", "boots"],
 	["ring2", "flask1", "flask2"],
 ]
-const STASH_USE := {
-	"gem": "For the library, later", "currency": "For the forge, later",
-	"waystone": "For expeditions, later", "other": "Kept for later",
-}
 const RESISTS := [["fire", "Fire"], ["cold", "Cold"], ["lightning", "Lightning"], ["chaos", "Chaos"]]
 
 var selected := ""
@@ -580,7 +576,7 @@ func _sort_key(row: Dictionary) -> float:
 		key += float(fit.power_after - fit.power_before) / fit.power_before
 	if row.item.get("fresh", false):
 		key += 10.0
-	if row.owner != "":
+	if row.owner != "" or row.item.get("trophy", false):
 		key -= 20.0
 	return key
 
@@ -611,6 +607,8 @@ func _armory_row(row: Dictionary) -> Control:
 
 	line.add_child(_badge(item, fit, row.owner))
 
+	if item.get("trophy", false):
+		return card
 	if CompanyRules.is_wearable(item) and row.owner != selected and not fit.is_empty() and fit.problem == "":
 		# Green only for a free item that helps. Taking gear from someone else stays a plain button.
 		var gain: bool = fit.power_after > fit.power_before and row.owner == ""
@@ -639,11 +637,14 @@ func _sell(item: Dictionary, price: int) -> void:
 
 
 func _badge(item: Dictionary, fit: Dictionary, owner: String) -> Label:
+	if item.get("trophy", false):
+		return UiKit.tip(UiKit.label("On display in the trophy hall", UiKit.SMALL, Tiles.GOLD),
+			"Take it down in the trophy hall to wear or sell it.\n" + UiKit.TIPS.trophy) as Label
 	if owner != "":
 		var who: String = Stronghold.state.fighters[owner].name.split(" ")[0]
 		return UiKit.label("worn by %s" % who, UiKit.SMALL, Tiles.TEXT_DIM)
 	if not CompanyRules.is_wearable(item):
-		return UiKit.tip(UiKit.label(STASH_USE.get(ItemStats.category(item), ""), UiKit.SMALL, Tiles.TEXT_DIM), UiKit.TIPS.stash) as Label
+		return UiKit.tip(UiKit.label(Stronghold.stash_use(item), UiKit.SMALL, Tiles.TEXT_DIM), UiKit.TIPS.stash) as Label
 	if fit.is_empty():
 		return UiKit.label("", UiKit.SMALL)
 	if fit.problem != "":
@@ -653,3 +654,4 @@ func _badge(item: Dictionary, fit: Dictionary, owner: String) -> Label:
 	var badge := UiKit.label("%s power" % change, UiKit.BODY, color)
 	UiKit.tip(badge, "For %s: power %d to %d.\n%s" % [Stronghold.state.fighters[selected].name, fit.power_before, fit.power_after, UiKit.TIPS.power])
 	return badge
+

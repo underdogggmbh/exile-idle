@@ -440,9 +440,15 @@ func _build_expeditions() -> void:
 		var mod := UiKit.label(line.text, UiKit.SMALL, Tiles.TEXT_DIM)
 		mod.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(mod)
-		var none: bool = line.effect.begins_with("no effect")
-		var bad: bool = line.effect.begins_with("your") or line.effect.begins_with("enemies")
-		var effect := UiKit.label(line.effect, UiKit.BODY, Tiles.TEXT_DIM if none else (Tiles.WARN if bad else Tiles.GOOD))
+		var words: String = line.effect
+		var tone := Tiles.GOOD
+		if words.begins_with("no effect"):
+			tone = Tiles.TEXT_DIM
+		elif words.contains("enemies") and words.contains("loot"):
+			tone = Tiles.GOLD
+		elif words.begins_with("your") or words.begins_with("enemies"):
+			tone = Tiles.WARN
+		var effect := UiKit.label(words, UiKit.BODY, tone)
 		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(effect)
 		_body.add_child(row)

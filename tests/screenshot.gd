@@ -1,6 +1,7 @@
 extends SceneTree
 ## Renders the main screens and saves PNGs, walking through what a first-time player sees:
-## a fresh start, the first items, a raid, the report, the tavern, the news and the welcome back card.
+## a fresh start, the first items, a raid, the report, the tavern, the news and the welcome back card,
+## then the stronghold, the forge, market and trophy hall, the second region and an expedition.
 ## Needs a display: xvfb-run godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
 ## Never saves the game, so a real save file is left alone.
 
@@ -11,6 +12,9 @@ var _bridge: Node
 var _settings: Node
 var _main: Node
 var _modal: Node
+
+const ORB := "Item Class: Stackable Currency\nRarity: Currency\n%s\n--------\nStack Size: %d/40\n--------\nAn orb."
+const CUIRASS := "Item Class: Body Armours\nRarity: Normal\nRusted Cuirass\n--------\nArmour: 45\n--------\nRequires: Level 5, 10 Str\n--------\nItem Level: 40"
 
 
 func _initialize() -> void:
@@ -138,6 +142,46 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Company", "fighter": _fighter("farmhand")})
 		300:
 			_shot("13_treat_wound.png")
+			var s: Dictionary = _hold.state
+			_hold.advance(5.0 * 3600.0)
+			s.gold = 9000.0
+			for key in ["timber", "stone", "iron"]:
+				s.resources[key] = 900
+			s.buildings.war_table.level = 2
+			s.world.redcliff.beaten = 1
+			_hold._raise_banner("redcliff")
+			_hold.build(5, "forge")
+			_hold.build(6, "market")
+			_hold.advance(13.0 * 60.0)
+			_hold.build(7, "trophy_hall")
+			_hold.advance(16.0 * 60.0)
+			for orb in [["Orb of Transmutation", 3], ["Regal Orb", 2], ["Exalted Orb", 1], ["Greater Essence of the Body", 1]]:
+				_bridge.submit_text(ORB % orb)
+			_bridge.submit_text(CUIRASS)
+			_main.go({"tab": "Stronghold", "building": "p5"})
+		310:
+			_main._stronghold._use_orb(_item("Rusted Cuirass"), _item("Orb of Transmutation"))
+		330:
+			_shot("14_forge.png")
+			_main.go({"tab": "Stronghold", "building": "p6"})
+		350:
+			_shot("15_market.png")
+			_hold.unequip(_fighter("witch"), "weapon")
+			_hold.display_trophy(_item("The Wicked Quill"), true)
+			_main.go({"tab": "Stronghold", "building": "p7"})
+		370:
+			_shot("16_trophy_hall.png")
+			_main.go({"tab": "War Table", "location": "cinder_mill"})
+		390:
+			_shot("17_ember_marches.png")
+			_main.go({"tab": "War Table", "expeditions": true})
+		410:
+			_shot("18_expedition.png")
+			_main._company._filter = "Stash"
+			_main._company._filter_buttons["Stash"].button_pressed = true
+			_main.go({"tab": "Company", "fighter": _fighter("witch")})
+		430:
+			_shot("19_stash.png")
 			return true
 	return false
 

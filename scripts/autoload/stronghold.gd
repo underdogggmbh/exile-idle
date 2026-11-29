@@ -731,6 +731,14 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 	stored.fresh = true
 	stored.value = ItemRules.value_of(stored)
 	state.armory[stored.id] = stored
+	var stack := _stack_target(stored)
+	if stack != "":
+		var into: Dictionary = state.armory[stack]
+		into.stack_size = int(into.get("stack_size", 1)) + int(stored.get("stack_size", 1))
+		into.fresh = true
+		into.arrived_at = now
+		state.armory.erase(stored.id)
+		stored = into
 
 	state.stats.items_sent += 1
 	state.stats.by_player[by] = state.stats.by_player.get(by, 0) + 1
@@ -753,9 +761,38 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 	elif CompanyRules.is_wearable(stored):
 		_news("%s arrived in the armory. Nobody gets stronger from it right now." % stored.name, "item", {"tab": "Company"})
 	else:
-		_news("%s went to the stash. Buildings that come later will use it." % stored.name, "item", {"tab": "Company"})
+		var count := " (%d now)" % int(stored.stack_size) if int(stored.get("stack_size", 1)) > 1 else ""
+		_news("%s went to the stash%s. %s." % [stored.name, count, stash_use(stored)], "item", {"tab": "Company"})
 	item_arrived.emit(event)
 	return {"ok": true, "event": event}
+
+
+## Currency of the same name joins the stack already in the stash. Returns that item's id, or "".
+func _stack_target(item: Dictionary) -> String:
+	if not ItemRules.is_currency(item) or int(item.get("max_stack", 1)) <= 1:
+		return ""
+	for other in state.armory.values():
+		if other.id != item.id and other.name == item.name and ItemRules.is_currency(other):
+			return other.id
+	return ""
+
+
+## What a stash item is good for, in a few words.
+func stash_use(item: Dictionary) -> String:
+	if not ItemCraft.orb_of(item).is_empty():
+		return "Use it at the forge" if not StrongholdRules.single(state, "forge").is_empty() else "An orb: build a forge to use it"
+	match ItemStats.category(item):
+		"waystone":
+			if StrongholdRules.level(state, "war_table") < EXPEDITION_WAR_TABLE:
+				return "An expedition, with war table level %d" % EXPEDITION_WAR_TABLE
+			return "An expedition at the war table"
+		"gem":
+			return "For the library, later"
+		"currency":
+			return "Sell it, or keep it"
+		"flask":
+			return "Medicine for the wounded"
+	return "Kept for later"
 
 
 func _equip(fighter_id: String, item_id: String, slot: String) -> Dictionary:
@@ -1027,11 +1064,11 @@ func _salvage(item_id: String, quiet: bool = false) -> Dictionary:
 	return {"ok": true, "iron": kept}
 
 
-## Normal and magic gear nobody wears and nobody gets stronger from.
+## Normal and magic gear nobody wears and nobody gets stronger from. Flasks stay: they are medicine.
 func junk() -> Array:
 	var out: Array = []
 	for item in state.armory.values():
-		if not ItemCraft.can_salvage(item) or item.get("rarity", "") in ["Rare", "Unique"]:
+		if not ItemCraft.can_salvage(item) or item.get("rarity", "") in ["Rare", "Unique"] or ItemStats.category(item) == "flask":
 			continue
 		if worn_by(item.id) != "" or item.get("trophy", false) or not best_upgrade(item).is_empty():
 			continue
