@@ -1,0 +1,237 @@
+Item Class: Wands
+Rarity: Unique
+The Wicked Quill
+Withered Wand
+--------
+Item Level: 39
+--------
+Grants Skill: Level 4 Chaos Bolt (Max Level 10)
+--------
+{ Unique Modifier — Damage, Caster }
+94(60-100)% increased Spell Damage
+{ Unique Modifier — Mana }
++89(60-100) to maximum Mana
+{ Unique Modifier — Caster }
+Spells have a 25% chance to inflict Withered for 4 seconds on Hit
+{ Unique Modifier — Chaos, Resistance }
++9(7-13)% to Chaos Resistance
+--------
+With a flick of the finger, their fates are written,
+the pages torn to a million pieces.
+
+
+Item Class: Wands
+Rarity: Magic
+Apprentice's Attuned Wand of Agony
+--------
+Item Level: 2
+--------
+Grants Skill: Level 1 Mana Drain
+--------
+{ Prefix Modifier "Apprentice's" (Tier: 8) — Damage, Caster }
+28(25-34)% increased Spell Damage
+{ Suffix Modifier "of Agony" (Tier: 5) — Physical, Caster, Gem }
++1 to Level of all Physical Spell Skills
+
+Item Class: Life Flasks
+Rarity: Normal
+Greater Life Flask
+--------
+Recovers 150 Life over 4 Seconds
+Consumes 10 of 70 Charges on use
+Currently has 70 Charges
+--------
+Requires: Level 10
+--------
+Item Level: 11
+--------
+Right click to drink. Can only hold charges while in belt. Refill at Wells or by killing monsters.
+
+Item Class: Skill Gems
+Rarity: Gem
+Unearth
+--------
+Spell, Minion, AoE, Physical, Duration, Repeatable
+Level: 1
+Cost: 7 Mana
+Cast Time: 0.95s
+Critical Hit Chance: 15.00%
+--------
+Sockets: G G
+--------
+Raise spikes of bone from the earth in front of you, damaging enemies. The bones of Corpses and dead Reviving Minions in the area are ripped out and reassembled into short-lived Bone Construct Minions that fight for you. Larger Corpses create more than one Bone Construct.
+--------
+Deals 4 to 6 Physical Damage
+Limit 8 Bone Constructs
+Cone length is 6 metres
+Bone Construct duration is 15 seconds
+Reviving Minions can only create
+ one Bone Construct per death
+--------
+Skills can be managed in the Skills Panel.
+
+Item Class: Stackable Currency
+Rarity: Currency
+Exalted Orb
+--------
+Stack Size: 1/20
+--------
+Augments a Rare item with a new random modifier
+--------
+Right click this item then left click a rare item to apply it. Rare items can have up to six random modifiers.
+
+Item Class: Uncut Support Gems
+Rarity: Currency
+Uncut Support Gem (Level 1)
+--------
+Creates a Support Gem
+--------
+Right Click to engrave a Support Gem.
+
+Item Class: Waystones
+Rarity: Rare
+Godless Gambit
+Waystone (Tier 15)
+--------
+Revives Available: 2 (augmented)
+Item Rarity: +13% (augmented)
+Waystone Drop Chance: +35% (augmented)
+--------
+Item Level: 81
+--------
+{ Suffix Modifier "of Erosion" (Tier: 1) }
+Players are periodically Cursed with Elemental Weakness — Unscalable Value
+{ Unique Modifier }
+39(35-49)% increased Magic Pack Size
+{ Unique Modifier }
+Area contains 15(9-11) additional packs of Iron Guards
+--------
+Can be used in a Map Device, allowing you to enter a Map. Waystones can only be used once.
+
+
+Item Class: Bows
+Rarity: Magic
+Honed Rider Bow of Ease
+--------
+Physical Damage: 48-82 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.32 (augmented)
+--------
+Requires: Level 51 (unmet), 91 (unmet) Dex
+--------
+Item Level: 56
+--------
+{ Prefix Modifier "Honed" (Tier: 6) — Damage, Physical, Attack }
+Adds 12(8-12) to 21(14-21) Physical Damage
+{ Suffix Modifier "of Ease" (Tier: 4) — Attack, Speed }
+10(8-10)% increased Attack Speed
+
+
+Item Class: Quivers
+Rarity: Magic
+Gleaming Two-Point Quiver
+--------
+Requires: Level 36 (unmet)
+--------
+Item Level: 41
+--------
+{ Implicit Modifier — Attack }
+21(20-30)% increased Accuracy Rating
+--------
+{ Prefix Modifier "Gleaming" (Tier: 5) — Damage, Physical, Attack }
+Adds 6(5-7) to 9(9-13) Physical Damage to Attacks
+--------
+Can only be equipped if you are wielding a Bow.
+
+Item Class: Amulets
+Rarity: Rare
+Vengeance Charm
+Lapis Amulet
+--------
+Requires: Level 33 (unmet)
+--------
+Item Level: 51
+--------
+{ Implicit Modifier — Attribute }
++14(10-15) to Intelligence
+--------
+{ Prefix Modifier "Scholar's" (Tier: 4) — Damage, Caster }
+15(13-17)% increased Spell Damage
+{ Prefix Modifier "Baronness'" (Tier: 4) }
++34(34-37) to Spirit
+{ Prefix Modifier "Layered" (Tier: 6) — Armour }
+19(15-20)% increased Armour
+{ Suffix Modifier "of Talent" — Caster, Speed }
+11(9-12)% increased Cast Speed
+{ Suffix Modifier "of the Wrestler" (Tier: 7) — Attribute }
++9(9-12) to Strength
+{ Suffix Modifier "of Bliss" (Tier: 3) — Mana }
+49(40-49)% increased Mana Regeneration Rate
+--------
+Note: ~b/o 3 exalted
+
+Item Class: Rings
+Rarity: Rare
+Mind Gyre
+Iron Ring
+--------
+Requires: Level 52 (unmet)
+--------
+Item Level: 73
+--------
+{ Implicit Modifier — Damage, Physical, Attack }
+Adds 1 to 4 Physical Damage to Attacks
+--------
+{ Prefix Modifier "Striking" (Tier: 2) — Damage, Elemental, Lightning }
+24(23-26)% increased Lightning Damage
+{ Prefix Modifier "Virile" (Tier: 1) — Life }
++114(100-119) to maximum Life
+{ Prefix Modifier "Frigid" (Tier: 6) — Damage, Elemental, Cold, Attack }
+Adds 9(7-8) to 14(12-14) Cold damage to Attacks
+{ Suffix Modifier "of the Lynx" (Tier: 7) — Attribute }
++11(9-12) to Dexterity
+--------
+Note: ~price 2 exalted
+
+Item Class: Crossbows
+Rarity: Rare
+Dragon Core
+Robust Crossbow
+--------
+Physical Damage: 50-203 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.99 (augmented)
+Reload Time: 0.58 (augmented)
+--------
+Requires: Level 61 (unmet), 48 (unmet) Str, 48 (unmet) Dex
+--------
+Sockets: S S
+--------
+Item Level: 80
+--------
+10% increased Attack Speed (rune)
+--------
+{ Prefix Modifier "Bloodthirsty" (Tier: 4) — Damage, Physical, Attack }
+128(110-134)% increased Physical Damage
+{ Prefix Modifier "Overpowering" (Tier: 2) — Damage, Elemental, Fire, Cold, Lightning }
+115(100-119)% increased Elemental Damage with Attacks
+{ Suffix Modifier "of Nourishment" (Tier: 1) — Life, Attack }
+Grants 5 Life per Enemy Hit
+{ Suffix Modifier "of Legend" (Tier: 1) — Life }
+Gain 79(69-84) Life per enemy killed
+{ Suffix Modifier "of Acclaim" (Tier: 1) — Attack, Speed }
+18(17-19)% increased Attack Speed
+--------
+Note: ~b/o 10 exalted
+
+Item Class: Stackable Currency
+Rarity: Currency
+Greater Essence of the Mind
+--------
+Stack Size: 1/10
+--------
+Upgrades a Magic item to a Rare item, adding a guaranteed modifier
+Belt, Boots, Gloves or Helmet: +(80-89) to maximum Mana
+Jewellery: +(90-104) to maximum Mana
+--------
+Right click this item then left click a Magic item to apply it.

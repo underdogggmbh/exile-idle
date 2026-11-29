@@ -1,0 +1,60 @@
+Item Class: Rings
+Rarity: Rare
+Mind Gyre
+Iron Ring
+--------
+Requires: Level 52 (unmet)
+--------
+Item Level: 73
+--------
+Adds 1 to 4 Physical Damage to Attacks (implicit)
+--------
+24% increased Lightning Damage
++114 to maximum Life
+Adds 9 to 14 Cold damage to Attacks
++11 to Dexterity
+--------
+Note: ~price 2 exalted
+
+Item Class: Wands
+Rarity: Unique
+The Wicked Quill
+Withered Wand
+--------
+Item Level: 39
+--------
+Grants Skill: Level 4 Chaos Bolt (Max Level 10)
+--------
+94% increased Spell Damage
++89 to maximum Mana
+Spells have a 25% chance to inflict Withered for 4 seconds on Hit
++9% to Chaos Resistance
+--------
+With a flick of the finger, their fates are written,
+the pages torn to a million pieces.
+
+Item Class: Crossbows
+Rarity: Rare
+Dragon Core
+Robust Crossbow
+--------
+Physical Damage: 50-203 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.99 (augmented)
+Reload Time: 0.58 (augmented)
+--------
+Requires: Level 61 (unmet), 48 (unmet) Str, 48 (unmet) Dex
+--------
+Sockets: S S
+--------
+Item Level: 80
+--------
+10% increased Attack Speed (rune)
+--------
+128% increased Physical Damage
+115% increased Elemental Damage with Attacks
+Grants 5 Life per Enemy Hit
+Gain 79 Life per enemy killed
+18% increased Attack Speed
+--------
+Corrupted

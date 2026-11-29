@@ -1,26 +1,57 @@
 # Exile Idle
 
-An incremental ARPG inspired by Path of Exile, built in Godot 4.7 with Kenney assets.
-(Working title, easy to rename later.)
+A cozy co-op stronghold builder for two friends playing Path of Exile 2 at a LAN party.
+Hover an item in PoE2, press Ctrl+B, and it lands in your shared stronghold.
+Built in Godot 4.7 with Kenney assets. (Working title.) See `docs/DESIGN.md` for the full plan.
 
 ## Open it
 
 1. Clone the repo.
 2. Open Godot 4.7 or newer, click **Import**, and pick `project.godot`.
-3. Press F5. You should see the title screen label.
+3. Press F5.
+
+## Try the Ctrl+B hotkey (Windows)
+
+1. Start PoE2 in **windowed fullscreen** and the game from Godot (F5).
+   The game starts `bin/poe-hotkey.exe` by itself and closes it again when the game closes.
+2. The status line should say the helper is running.
+3. Switch to PoE2, hover any item (inventory, stash or a ground label) and press **Ctrl+B**.
+4. The item shows up in the game with its building and value.
+
+No hotkey? Ctrl+C an item in PoE2 and click **Paste item from clipboard** in the game.
+The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.log`.
 
 ## Folder layout
 
 | Folder | What goes there |
 |---|---|
-| `assets/_incoming/` | Drop Kenney zips here exactly as downloaded. This folder is ignored by git. |
+| `assets/_incoming/` | Kenney packs and other raw drops. Ignored by git. |
 | `assets/kenney/` | Curated sprites, sounds and fonts we actually use, one subfolder per pack. |
-| `scenes/` | Godot scenes (`.tscn`). |
-| `scripts/` | GDScript files. |
-| `data/` | Game data: item bases, affixes, passive tree, monsters. |
+| `bin/` | `poe-hotkey.exe`, the Ctrl+B helper (built from `tools/poe-hotkey`). |
+| `scenes/` | Godot scenes. |
+| `scripts/` | GDScript. `items/` reads PoE2 items, `autoload/` holds always-on systems. |
+| `tests/` | Headless tests and sample items copied from PoE2. |
+| `tools/poe-hotkey/` | Go source of the helper. |
 | `docs/` | Design notes. |
+
+## For developers
+
+Run the item reader tests:
+
+```
+godot --headless --path . -s res://tests/test_item_parser.gd
+```
+
+Rebuild the helper (needs Go):
+
+```
+cd tools/poe-hotkey
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
+```
+
+Helper options: `--key B --mods ctrl` changes the hotkey, `--simple` copies without mod tiers,
+`--any-window` reacts outside PoE (testing only).
 
 ## Assets
 
 All art and audio comes from [Kenney](https://kenney.nl/assets), released under CC0.
-Pack names are listed in `assets/kenney/CREDITS.md` once they are added.
