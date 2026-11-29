@@ -185,6 +185,26 @@ Three reviewers, one per phase, each on its own copy of the project at commit 7e
 ran every suite, wrote probe scripts for edge cases and looked at screenshots at 1280x720 and 2560x1080.
 Numbers continue from the first review. [3], [4], [5] say which phase a finding comes from.
 
+## Status after the fixes (Nov 29)
+
+All P1 (28 to 34) and P2 (35 to 53) findings are fixed, each with a test. Where the fix differs from the
+suggestion above:
+
+- **31** Only the growth of a currency stack counts, tracked per name and stack limit, so the inventory, a
+  stash tab and the currency tab each keep their own count. A smaller stack (spent in PoE2) counts as one.
+- **33** The hold chance is stored on the raiders and checked again when fighters leave or gear changes. If the
+  walls stop holding, one more news line offers Pay.
+- **41** The sim now builds the library, trades at the market and reads reports. The Castle costs 300 gold and
+  50 iron (was 400 and 20). Late gold sink: a drill master at the barracks (fighters at home drill 3x as
+  fast for an hour, paid per fighter). Sim: Castle at hour 10.4, Fortress at hour 23.7, 5 attacks, all held.
+- **46** 10, 50 or 100 per click, and one button that buys what the next keep stage still needs. The swing is
+  0.88 to 1.12, so no buy low, sell high loop beats the cut at any market level (tested).
+- **47** A wand, staff or sceptre casts a learned spell at least at its own skill level; without one a spell
+  does 40% less. Every library button shows the power change.
+- **52** The library chip shows only what would make someone stronger, gem arrivals get a one-click news
+  action, and links open the library on the right fighter.
+- From P3, **69** is partly done ("fights", "increased"). The rest of P3 (54 to 72) is still open.
+
 Verdicts in short:
 - **Phase 3 (stronghold):** sound structure, every UI change goes through `apply()`, all suites pass. Two bugs
   hurt at the LAN (hunger, stale screens). Pacing is flat at Outpost and nothing is left to spend on late.

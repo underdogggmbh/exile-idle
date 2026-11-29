@@ -104,7 +104,7 @@ the keep decides how many plots exist. Production buildings can be built more th
 |---|---|---|
 | Keep | Stronghold level, plots, stage (camp, outpost, keep, fortress) | Upgrade with gold, timber, stone to unlock plots and buildings |
 | Tavern | Recruiting | Candidate pool refreshes every hour; renown brings veterans; captives show up as cheap hires |
-| Barracks | Beds, wages, training | Idle fighters drill Str, Dex or Int for XP; morale depends on pay and food |
+| Barracks | Beds, wages, training | Idle fighters drill Str, Dex or Int for XP; a hired drill master triples it for an hour; morale depends on pay and food |
 | Armory | Every PoE2 item lands here | Equip, compare, flagged upgrades; gear wears down on runs |
 | Forge | Salvage, craft | Junk to iron, use PoE2 orbs (Transmute to Vaal) on stored gear; upgrades unlock orbs |
 | War Table | World map and runs | Scout, plan warbands and formations, send, collect; upgrades add parallel warbands and reach; waystone expeditions |
@@ -198,6 +198,10 @@ If something has to give, raids and the library go last.
   (damage, speed, area, crit, life, an element, minions). Spells make a fighter a caster, AoE skills hit
   nearby enemies, minion skills bring minions that fight in front, attack skills need the right weapon.
   The simulated careful player sees about 5 raids in 30 hours and holds them; the Fortress lands near hour 23.
+- Review 2 fixes (Nov 29): see docs/UX_REVIEW.md. Attacks on the stronghold say whether the walls hold and
+  offer Pay only when they may fall; the tribute is 40% of what losing would cost. Currency stacks count only
+  their growth. Spells need a caster weapon for full damage. The market trades 10 to 100 per click without
+  profit loops. A drill master at the barracks is the late gold sink.
 
 ## Parked ideas
 

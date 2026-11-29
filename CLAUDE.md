@@ -51,9 +51,14 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   (`gem_info`), knows `SKILL_BOOK` and `SUPPORTS`, and gives `effects()` that `FighterStats.compute` applies
   (`fighter.skill`). `Combat` handles area hits (`splash`), minions (units with kind "minion") and walls
   (kind "wall": enemy melee must break it first). Defense reports have `kind: "defense"` and `lost`.
+  `raid.incoming` stores `hold` (chance the walls hold, kept fresh by `_update_hold()`) and `tribute` (price
+  fixed when the raiders set out). `Stronghold.library_suggestions()` feeds the library chip and gem news.
+- Currency: `state.currency_seen` remembers the last stack size per "name/stack limit", so Ctrl+B on a stack
+  counts only its growth. Uncut gems stack by name. `Stronghold.advance()` checks a cheap `_glance_key()` once a
+  game minute and emits `changed` when affordability or warnings moved, so screens never go stale.
 - News: everything worth hearing about goes through `Stronghold._news(text, kind, link, action)` into
   `state.news`, never a passing toast. `link` says where clicking goes (`{"tab", "fighter", "location",
-  "reports", "expeditions", "building", "empty_plot"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
+  "reports", "expeditions", "building", "empty_plot", "library_fighter"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
   `Stronghold.notice` is only for "why did my click do nothing" messages. `Stronghold.attention()` lists what
   waits for the player (status strip chips and tab badges).
 - `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen) and
