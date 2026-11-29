@@ -16,7 +16,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 5
+const SAVE_VERSION := 6
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -40,7 +40,7 @@ const LOW_MORALE := {"inc_damage": -15, "inc_attack_speed": -5, "inc_cast_speed"
 const OFFLINE_CAP_SECONDS := 8 * 3600
 const CATCH_UP_STEP := 30.0
 ## Keys we keep on an armory item when it gets re-read with a newer item reader.
-const ITEM_META := ["id", "by", "arrived_at", "version", "fresh", "upgrade_for"]
+const ITEM_META := ["id", "by", "arrived_at", "version", "fresh", "upgrade_for", "craft", "trophy", "stack_size"]
 
 var state: Dictionary = {}
 var local_player := "Exile"
@@ -132,6 +132,36 @@ func put_to_work(index: int) -> Dictionary:
 	return apply({"type": "put_to_work", "index": index})
 
 
+## Breaks an item down into iron at the forge.
+func salvage(item_id: String) -> Dictionary:
+	return apply({"type": "salvage", "item": item_id})
+
+
+## Salvages all normal and magic gear that nobody wears and that makes nobody stronger.
+func salvage_junk() -> Dictionary:
+	return apply({"type": "salvage_junk"})
+
+
+## Uses an orb from the stash on a piece of gear at the forge.
+func craft(item_id: String, orb_id: String) -> Dictionary:
+	return apply({"type": "craft", "item": item_id, "orb": orb_id})
+
+
+## Buys (lots > 0) or sells (lots < 0) lots of 10 of a resource at the market.
+func trade(resource: String, lots: int) -> Dictionary:
+	return apply({"type": "trade", "resource": resource, "lots": lots})
+
+
+## Puts a unique on display in the trophy hall, or takes it down again.
+func display_trophy(item_id: String, on: bool) -> Dictionary:
+	return apply({"type": "trophy", "item": item_id, "on": on})
+
+
+## Sends a warband on a one-time expedition through a waystone from the stash.
+func send_expedition(waystone_id: String, members: Array) -> Dictionary:
+	return apply({"type": "expedition", "item": waystone_id, "members": members})
+
+
 func hire(index: int) -> Dictionary:
 	return apply({"type": "hire", "index": index})
 
@@ -208,6 +238,18 @@ func apply(action: Dictionary) -> Dictionary:
 			result = _treat(str(action.fighter), str(action.item))
 		"put_to_work":
 			result = _put_to_work(int(action.index))
+		"salvage":
+			result = _salvage(str(action.item))
+		"salvage_junk":
+			result = _salvage_junk()
+		"craft":
+			result = _craft(str(action.item), str(action.orb))
+		"trade":
+			result = _trade(str(action.resource), int(action.lots))
+		"trophy":
+			result = _trophy(str(action.item), bool(action.on))
+		"expedition":
+			result = _expedition(str(action.item), action.members)
 		"hire":
 			result = _hire(int(action.index))
 		"dismiss":
@@ -377,7 +419,15 @@ func fighter(fighter_id: String) -> Dictionary:
 
 
 func stats_of(fighter_id: String) -> Dictionary:
-	return FighterStats.compute(state.fighters[fighter_id], state.armory, morale_stats())
+	return FighterStats.compute(state.fighters[fighter_id], state.armory, company_stats())
+
+
+## Company-wide stat changes: low morale, plus trophies and banners in the trophy hall.
+func company_stats() -> Dictionary:
+	var out := StrongholdRules.company_bonus(state)
+	for key in morale_stats():
+		out[key] = out.get(key, 0.0) + float(morale_stats()[key])
+	return out
 
 
 func is_available(fighter_id: String) -> bool:
@@ -386,8 +436,39 @@ func is_available(fighter_id: String) -> bool:
 
 
 func location_open(location_id: String) -> bool:
+	if not region_open(WorldRules.region_of(location_id)):
+		return false
 	var needs: String = WorldRules.LOCATIONS[location_id].get("requires", "")
 	return needs == "" or state.world[needs].beaten > 0
+
+
+## A region opens when its gate place is taken and the war table reaches far enough.
+func region_open(region: String) -> bool:
+	var r: Dictionary = WorldRules.REGIONS[region]
+	if r.requires != "" and int(state.world[r.requires].beaten) == 0:
+		return false
+	return StrongholdRules.level(state, "war_table") >= int(r.war_table)
+
+
+## Why a place or region is closed, in words. "" if it is open.
+func locked_reason(location_id: String) -> String:
+	var region := WorldRules.region_of(location_id)
+	if not region_open(region):
+		return region_locked_reason(region)
+	var needs: String = WorldRules.LOCATIONS[location_id].get("requires", "")
+	if needs != "" and int(state.world[needs].beaten) == 0:
+		return "Take %s first." % WorldRules.LOCATIONS[needs].name
+	return ""
+
+
+func region_locked_reason(region: String) -> String:
+	var r: Dictionary = WorldRules.REGIONS[region]
+	var parts := PackedStringArray()
+	if r.requires != "" and int(state.world[r.requires].beaten) == 0:
+		parts.append("take %s" % WorldRules.LOCATIONS[r.requires].name)
+	if StrongholdRules.level(state, "war_table") < int(r.war_table):
+		parts.append("upgrade the war table to level %d" % r.war_table)
+	return "To reach %s, %s." % [r.name, " and ".join(parts)] if not parts.is_empty() else ""
 
 
 ## The fighter wearing an item, or "".
@@ -412,13 +493,15 @@ func best_upgrade(item: Dictionary) -> Dictionary:
 	return best
 
 
-## A warband ready for Combat.simulate. members: [{"id", "row"}]
-func warband(members: Array) -> Array:
+## A warband ready for Combat.simulate. members: [{"id", "row"}]. With an expedition place, its curses apply.
+func warband(members: Array, location: Variant = null) -> Array:
 	var out: Array = []
 	for m in members:
 		var f: Dictionary = state.fighters.get(m.id, {})
 		if not f.is_empty():
 			out.append({"id": f.id, "name": f.name, "row": m.row, "stats": stats_of(f.id)})
+	if location != null:
+		out = WorldRules.cursed_warband(out, location)
 	return out
 
 
@@ -575,6 +658,11 @@ func attention() -> Array:
 		out.append({"id": "treat", "text": "Treat %s" % _first(patient.name), "tone": "info", "count": 0, "tab": "Company",
 			"tip": "A spare flask in the armory can shorten %s's wound." % _first(patient.name),
 			"link": {"tab": "Company", "fighter": patient.id}})
+	var waystones: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return ItemStats.category(i) == "waystone")
+	if not waystones.is_empty() and StrongholdRules.level(state, "war_table") >= EXPEDITION_WAR_TABLE:
+		out.append({"id": "waystones", "text": "Expedition ready", "tone": "info", "count": 0, "tab": "War Table",
+			"tip": "%s in the stash. Send a warband through one from the war table." % _plural(waystones.size(), "waystone"),
+			"link": {"tab": "War Table", "expeditions": true}})
 	var ready := ready_fighters().size()
 	if ready > 0:
 		out.append({"id": "ready", "text": "%d ready to raid" % ready, "tone": "info", "count": 0, "tab": "War Table",
@@ -584,7 +672,8 @@ func attention() -> Array:
 
 ## A rough guess of how a place goes for your strongest warband: {"chance", "word", "tone"}.
 ## Cached until the strongest warband changes.
-func difficulty(location_id: String) -> Dictionary:
+func difficulty(location: Variant) -> Dictionary:
+	var location_id: String = location.get("id", location.get("name", "")) if location is Dictionary else location
 	var ids: Array = state.fighters.keys()
 	var powers := {}
 	for fighter_id in ids:
@@ -601,7 +690,7 @@ func difficulty(location_id: String) -> Dictionary:
 		members.append({"id": fighter_id, "row": "front" if stats_of(fighter_id).role == "melee" else "back"})
 	var chance := 0.0
 	if not members.is_empty():
-		chance = Combat.win_chance(warband(members), WorldRules.enemy_group(location_id), 8)
+		chance = Combat.win_chance(warband(members, location), WorldRules.enemy_group(location), 8)
 	var result := {"chance": chance, "word": "Deadly", "tone": "bad"}
 	for band in DIFFICULTY:
 		if chance >= band[0]:
@@ -676,6 +765,8 @@ func _equip(fighter_id: String, item_id: String, slot: String) -> Dictionary:
 	var item: Dictionary = state.armory[item_id]
 	if f.status == "run":
 		return {"ok": false, "reason": "%s is out on a raid." % _first(f.name)}
+	if item.get("trophy", false):
+		return {"ok": false, "reason": "%s is on display in the trophy hall. Take it down first." % item.name}
 	var owner := worn_by(item_id)
 	if owner != "" and state.fighters[owner].status == "run":
 		return {"ok": false, "reason": "%s is on a raid with it." % _first(state.fighters[owner].name)}
@@ -736,10 +827,10 @@ func _unequip(fighter_id: String, slot: String) -> Dictionary:
 func _sell(item_id: String) -> Dictionary:
 	if not state.armory.has(item_id):
 		return {"ok": false}
-	if worn_by(item_id) != "":
+	if worn_by(item_id) != "" or state.armory[item_id].get("trophy", false):
 		return {"ok": false, "reason": "Take it off first."}
 	var item: Dictionary = state.armory[item_id]
-	var price := StrongholdRules.sell_price(item)
+	var price := StrongholdRules.sell_price(state, item)
 	state.armory.erase(item_id)
 	state.gold += price
 	state.stats.gold_earned += price
@@ -917,6 +1008,154 @@ func _treat(fighter_id: String, item_id: String) -> Dictionary:
 	return {"ok": true, "cut": cut}
 
 
+# --- Action handlers: forge, market, trophy hall, expeditions --------------------------
+
+func _salvage(item_id: String, quiet: bool = false) -> Dictionary:
+	var forge := StrongholdRules.single(state, "forge")
+	var item: Dictionary = state.armory.get(item_id, {})
+	if forge.is_empty():
+		return {"ok": false, "reason": "Build a forge first."}
+	if item.is_empty() or not ItemCraft.can_salvage(item):
+		return {"ok": false, "reason": "The forge only breaks down gear and flasks."}
+	if worn_by(item_id) != "" or item.get("trophy", false):
+		return {"ok": false, "reason": "Take it off first."}
+	var iron := ItemCraft.salvage_iron(item, StrongholdRules.info("forge", forge.level).salvage)
+	var kept := _store("iron", iron)
+	state.armory.erase(item_id)
+	if not quiet:
+		_news("Salvaged %s for %d iron." % [item.name, kept], "info", {"tab": "Stronghold", "building": forge.id})
+	return {"ok": true, "iron": kept}
+
+
+## Normal and magic gear nobody wears and nobody gets stronger from.
+func junk() -> Array:
+	var out: Array = []
+	for item in state.armory.values():
+		if not ItemCraft.can_salvage(item) or item.get("rarity", "") in ["Rare", "Unique"]:
+			continue
+		if worn_by(item.id) != "" or item.get("trophy", false) or not best_upgrade(item).is_empty():
+			continue
+		out.append(item.id)
+	return out
+
+
+func _salvage_junk() -> Dictionary:
+	var items := junk()
+	if items.is_empty():
+		return {"ok": false, "reason": "Nothing to salvage: every spare item still helps someone."}
+	var iron := 0
+	for item_id in items:
+		iron += int(_salvage(item_id, true).get("iron", 0))
+	_news("Salvaged %s nobody needed: +%d iron." % [_plural(items.size(), "item"), iron], "info", {"tab": "Stronghold"})
+	return {"ok": true, "iron": iron, "count": items.size()}
+
+
+func _craft(item_id: String, orb_id: String) -> Dictionary:
+	var forge := StrongholdRules.single(state, "forge")
+	var item: Dictionary = state.armory.get(item_id, {})
+	var orb_item: Dictionary = state.armory.get(orb_id, {})
+	if forge.is_empty():
+		return {"ok": false, "reason": "Build a forge first."}
+	if item.is_empty() or orb_item.is_empty():
+		return {"ok": false}
+	var orb := ItemCraft.orb_of(orb_item)
+	if orb.is_empty():
+		return {"ok": false, "reason": "The forge does not know what to do with %s." % orb_item.name}
+	if forge.level < int(orb.forge):
+		return {"ok": false, "reason": "%s needs the forge at level %d." % [orb_item.name, orb.forge]}
+	var owner := worn_by(item_id)
+	if owner != "" and state.fighters[owner].status == "run":
+		return {"ok": false, "reason": "%s is on a raid with it." % _first(state.fighters[owner].name)}
+	var problem := ItemCraft.orb_problem(item, orb)
+	if problem != "":
+		return {"ok": false, "reason": problem}
+	var fresh := PoeItemParser.parse(str(item.get("raw", "")))
+	if fresh.is_empty():
+		return {"ok": false, "reason": "This item cannot be crafted."}
+	for key in ITEM_META:
+		if item.has(key):
+			fresh[key] = item[key]
+	var said := ItemCraft.apply(fresh, orb, _rng)
+	fresh.version = int(item.get("version", 1)) + 1
+	fresh.value = ItemRules.value_of(fresh)
+	state.armory[item_id] = fresh
+	_use_one(orb_id)
+	_news("%s on %s: %s." % [orb_item.name, fresh.name, said], "built", {"tab": "Company"})
+	return {"ok": true, "result": said}
+
+
+## Takes one from a stack, removing the item when it was the last.
+func _use_one(item_id: String) -> void:
+	var item: Dictionary = state.armory[item_id]
+	var left := int(item.get("stack_size", 1)) - 1
+	if left <= 0:
+		state.armory.erase(item_id)
+	else:
+		item.stack_size = left
+
+
+func _trade(resource: String, lots: int) -> Dictionary:
+	var prices := StrongholdRules.market_prices(state, resource) if resource in StrongholdRules.MARKET_BASE else {}
+	if prices.is_empty() or lots == 0:
+		return {"ok": false, "reason": "Build a market first." if prices.is_empty() else ""}
+	var amount := absi(lots) * StrongholdRules.MARKET_LOT
+	if lots > 0:
+		var cost: int = prices.buy * lots
+		if state.gold < cost:
+			return {"ok": false, "reason": "%d %s cost %d gold." % [amount, resource, cost]}
+		if int(state.resources[resource]) + amount > StrongholdRules.storage(state):
+			return {"ok": false, "reason": "The stores have no room for %d more %s." % [amount, resource]}
+		state.gold -= cost
+		state.resources[resource] = int(state.resources[resource]) + amount
+		return {"ok": true}
+	if int(state.resources[resource]) < amount:
+		return {"ok": false, "reason": "You have only %d %s." % [state.resources[resource], resource]}
+	state.resources[resource] = int(state.resources[resource]) - amount
+	state.gold += prices.sell * absi(lots)
+	state.stats.gold_earned += prices.sell * absi(lots)
+	return {"ok": true}
+
+
+func _trophy(item_id: String, on: bool) -> Dictionary:
+	var item: Dictionary = state.armory.get(item_id, {})
+	if item.is_empty():
+		return {"ok": false}
+	if not on:
+		item.trophy = false
+		return {"ok": true}
+	if StrongholdRules.single(state, "trophy_hall").is_empty():
+		return {"ok": false, "reason": "Build a trophy hall first."}
+	if item.get("rarity", "") != "Unique":
+		return {"ok": false, "reason": "Only uniques go on display."}
+	if worn_by(item_id) != "":
+		return {"ok": false, "reason": "Take it off first."}
+	var shown: int = state.armory.values().filter(func(i: Dictionary) -> bool: return i.get("trophy", false)).size()
+	if shown >= StrongholdRules.trophy_slots(state):
+		return {"ok": false, "reason": "Every place in the trophy hall is taken. Upgrade it or take something down."}
+	item.trophy = true
+	item.fresh = false
+	_news("%s is on display: %s for the whole company." % [item.name, StrongholdRules.bonus_text(StrongholdRules.trophy_bonus(item))],
+		"built", {"tab": "Stronghold"})
+	return {"ok": true}
+
+
+## Expeditions open with the war table at level 2.
+const EXPEDITION_WAR_TABLE := 2
+
+
+func _expedition(waystone_id: String, members: Array) -> Dictionary:
+	var item: Dictionary = state.armory.get(waystone_id, {})
+	if item.is_empty() or ItemStats.category(item) != "waystone":
+		return {"ok": false}
+	if StrongholdRules.level(state, "war_table") < EXPEDITION_WAR_TABLE:
+		return {"ok": false, "reason": "Expeditions need the war table at level %d." % EXPEDITION_WAR_TABLE}
+	var loc := WorldRules.expedition(item)
+	var result := _launch(loc.id, loc, members)
+	if result.get("ok", false):
+		_use_one(waystone_id)
+	return result
+
+
 func _put_to_work(index: int) -> Dictionary:
 	var pool: Array = state.tavern.pool
 	if index < 0 or index >= pool.size() or pool[index].background != "captive":
@@ -996,19 +1235,25 @@ func _scout(location_id: String) -> Dictionary:
 func _send_run(location_id: String, members: Array) -> Dictionary:
 	if not WorldRules.LOCATIONS.has(location_id) or members.is_empty():
 		return {"ok": false}
+	if not location_open(location_id):
+		return {"ok": false, "reason": locked_reason(location_id)}
+	return _launch(location_id, WorldRules.LOCATIONS[location_id], members)
+
+
+## Sends a warband to a map place or an expedition. The fight is rolled now and shown when they are back.
+func _launch(location_id: String, loc: Dictionary, members: Array) -> Dictionary:
+	if members.is_empty():
+		return {"ok": false}
 	if state.runs.size() >= StrongholdRules.warbands(state):
 		return {"ok": false, "reason": "The war table runs %d warbands at once. Wait for one, or upgrade the war table." % StrongholdRules.warbands(state)}
-	if not location_open(location_id):
-		var needs: String = WorldRules.LOCATIONS[location_id].requires
-		return {"ok": false, "reason": "Take %s first." % WorldRules.LOCATIONS[needs].name}
 	for m in members:
 		if not is_available(m.id):
 			return {"ok": false, "reason": "%s can't go right now." % _first(fighter(m.id).get("name", "Someone"))}
-	var food := WorldRules.provisions_needed(location_id, members.size())
+	var food := WorldRules.provisions_needed(loc, members.size())
 	if state.resources.provisions < food:
 		return {"ok": false, "reason": "The raid needs %d provisions. You have %d." % [food, state.resources.provisions]}
 
-	var band := warband(members)
+	var band := warband(members, loc)
 	var move := 0.0
 	var rarity := 0.0
 	for member in band:
@@ -1020,18 +1265,21 @@ func _send_run(location_id: String, members: Array) -> Dictionary:
 	var seed_value := _rng.randi()
 	var fight_rng := RandomNumberGenerator.new()
 	fight_rng.seed = seed_value
-	var result := Combat.simulate(band, WorldRules.enemy_group(location_id), fight_rng)
-	var loot := WorldRules.roll_loot(location_id, result.outcome, state.world[location_id].plunder, rarity, fight_rng)
+	var result := Combat.simulate(band, WorldRules.enemy_group(loc), fight_rng)
+	var plunder: float = state.world[location_id].plunder if state.world.has(location_id) else 1.0
+	var loot := WorldRules.roll_loot(loc, result.outcome, plunder, rarity, fight_rng)
 
 	state.resources.provisions -= food
 	var run_id := "r%d" % state.next_run_id
 	state.next_run_id += 1
-	var minutes := WorldRules.run_minutes(location_id, move)
+	var minutes := WorldRules.run_minutes(loc, move)
 	state.runs[run_id] = {
 		"id": run_id, "location": location_id, "members": members.duplicate(true),
 		"start": state.clock, "end": state.clock + minutes * 60.0,
 		"result": result, "loot": loot, "provisions": food, "seed": seed_value,
 	}
+	if loc.get("kind", "") == "expedition":
+		state.runs[run_id].place = loc
 	for m in members:
 		state.fighters[m.id].status = "run"
 		state.fighters[m.id].run = run_id
@@ -1053,8 +1301,9 @@ func _buy_provisions(amount: int) -> Dictionary:
 func _finish_run(run_id: String) -> void:
 	var run: Dictionary = state.runs[run_id]
 	state.runs.erase(run_id)
-	var loc: Dictionary = WorldRules.LOCATIONS[run.location]
-	var place: Dictionary = state.world[run.location]
+	var loc := WorldRules.run_place(run)
+	var on_map: bool = state.world.has(run.location)
+	var place: Dictionary = state.world.get(run.location, {})
 	var result: Dictionary = run.result
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(run.seed) + 1
@@ -1072,10 +1321,14 @@ func _finish_run(run_id: String) -> void:
 			if kept < amount:
 				result.notes.append("The stores were full: %d %s left behind." % [amount - kept, key])
 	if result.outcome == "victory":
-		place.plunder = maxf(WorldRules.PLUNDER_FLOOR, place.plunder - WorldRules.PLUNDER_TAKEN)
-		place.beaten += 1
 		state.renown += int(loc.tier)
-	place.scouted = true
+	if on_map:
+		if result.outcome == "victory":
+			place.plunder = maxf(WorldRules.PLUNDER_FLOOR, place.plunder - WorldRules.PLUNDER_TAKEN)
+			place.beaten += 1
+			if place.beaten == 1 and run.location in WorldRules.CASTLES:
+				_raise_banner(run.location)
+		place.scouted = true
 
 	var xp_share: float = {"victory": 1.0, "retreat": 0.5}.get(result.outcome, 0.3)
 	var lines: Array = []
@@ -1118,10 +1371,25 @@ func _finish_run(run_id: String) -> void:
 	var wounded := lines.filter(func(l: Dictionary) -> bool: return l.wound != "").size()
 	var text := headline + (": " + ", ".join(loot_words) if not loot_words.is_empty() else ", no loot")
 	text += "." if wounded == 0 else ". %s wounded." % ("1 fighter" if wounded == 1 else "%d fighters" % wounded)
+	var again := {}
+	if on_map:
+		again = {"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true)}
 	_news(text, {"victory": "win", "retreat": "loss", "defeat": "loss"}[result.outcome],
-		{"tab": "War Table", "reports": true},
-		{"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true)})
+		{"tab": "War Table", "reports": true}, again)
 	run_finished.emit(report)
+
+
+## A taken castle leaves its banner. It counts in the trophy hall and opens the next region.
+func _raise_banner(location_id: String) -> void:
+	state.banners.append(location_id)
+	var text := "The banner of %s is yours." % WorldRules.LOCATIONS[location_id].name
+	text += " It hangs in the trophy hall." if not StrongholdRules.single(state, "trophy_hall").is_empty() \
+		else " Build a trophy hall to hang it: every banner makes the company stronger."
+	for region in WorldRules.REGION_ORDER:
+		if WorldRules.REGIONS[region].requires == location_id:
+			text += " The road to %s is open" % WorldRules.REGIONS[region].name
+			text += "." if region_open(region) else " once the war table reaches level %d." % WorldRules.REGIONS[region].war_table
+	_news(text, "keep", {"tab": "War Table"})
 
 
 func _refresh_tavern() -> void:
@@ -1207,6 +1475,7 @@ func new_state() -> Dictionary:
 		"recent": [],
 		"news": [],
 		"sold": [],
+		"banners": [],
 		"stats": new_stats(),
 		"created_at": now,
 		"last_tick": now,
@@ -1346,6 +1615,10 @@ func _normalize(data: Dictionary) -> Dictionary:
 	for entry in data.sold:
 		entry.gold = int(entry.gold)
 		entry.item = _reread(entry.item)
+	if old_version < 6:
+		for castle in WorldRules.CASTLES:
+			if data.world.has(castle) and int(data.world[castle].beaten) > 0 and not castle in data.banners:
+				data.banners.append(castle)
 	for key in STARTING_RESOURCES:
 		data.resources[key] = int(data.resources.get(key, STARTING_RESOURCES[key]))
 	data.erase("items")
@@ -1424,13 +1697,18 @@ func _normalize_fighter(f: Dictionary) -> void:
 
 func _reread(saved: Dictionary) -> Dictionary:
 	var item := PoeItemParser.parse(str(saved.get("raw", "")))
-	if item.is_empty():
+	var from_text := not item.is_empty()
+	if not from_text:
 		item = saved
 	for key in ITEM_META:
 		if saved.has(key):
 			item[key] = saved[key]
 	item.id = str(item.id)
 	item.version = int(item.get("version", 1))
+	if item.has("stack_size"):
+		item.stack_size = int(item.stack_size)
+	if from_text:
+		ItemCraft.rebuild(item)
 	item.value = ItemRules.value_of(item)
 	return item
 

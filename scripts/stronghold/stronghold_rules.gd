@@ -11,7 +11,7 @@ const RESOURCES := ["provisions", "timber", "stone", "iron"]
 const STAGES := ["Camp", "Outpost", "Castle", "Fortress"]
 const CORE := ["keep", "barracks", "tavern", "war_table"]
 ## What can go on an empty plot, in the order the build list shows them.
-const PLOT_KINDS := ["lumber_camp", "farm", "quarry", "infirmary"]
+const PLOT_KINDS := ["lumber_camp", "farm", "quarry", "infirmary", "forge", "market", "trophy_hall"]
 ## Laborers the company starts with. More come from keep upgrades and captives put to work.
 const STARTING_WORKERS := 4
 
@@ -91,7 +91,45 @@ const BUILDINGS := {
 		"minutes": [10, 20, 35],
 		"keep": [1, 2, 3],
 	},
+	"forge": {
+		"name": "Forge", "icon": Vector2i(8, 13), "single": true,
+		"text": "Salvages gear into iron, and uses your PoE2 orbs from the stash on gear.",
+		"levels": [{"salvage": 1.0, "orbs": 1}, {"salvage": 1.25, "orbs": 2}, {"salvage": 1.5, "orbs": 3}],
+		"costs": [{"gold": 150, "timber": 60, "stone": 60}, {"gold": 300, "timber": 120, "stone": 120, "iron": 30},
+			{"gold": 600, "timber": 200, "stone": 200, "iron": 80}],
+		"minutes": [12, 25, 45],
+		"keep": [2, 2, 3],
+	},
+	"market": {
+		"name": "Market", "icon": Vector2i(13, 13), "single": true,
+		"text": "Buy and sell timber, stone, iron and provisions. Prices change every hour. Items sell for more.",
+		"levels": [{"spread": 0.25, "items": 0.2}, {"spread": 0.18, "items": 0.4}, {"spread": 0.12, "items": 0.6}],
+		"costs": [{"gold": 120, "timber": 80, "stone": 30}, {"gold": 250, "timber": 150, "stone": 80},
+			{"gold": 500, "timber": 250, "stone": 160, "iron": 40}],
+		"minutes": [10, 20, 40],
+		"keep": [2, 2, 3],
+	},
+	"trophy_hall": {
+		"name": "Trophy Hall", "icon": Vector2i(40, 16), "single": true,
+		"text": "Uniques on display and the banners of taken castles make the whole company stronger.",
+		"levels": [{"slots": 2}, {"slots": 4}, {"slots": 6}],
+		"costs": [{"gold": 200, "timber": 100, "stone": 100, "iron": 20}, {"gold": 400, "timber": 160, "stone": 200, "iron": 50},
+			{"gold": 800, "timber": 300, "stone": 300, "iron": 100}],
+		"minutes": [15, 30, 50],
+		"keep": [3, 3, 4],
+	},
 }
+
+## Market: gold per unit before the hourly swing and the market's cut.
+const MARKET_BASE := {"provisions": 2.0, "timber": 3.0, "stone": 4.0, "iron": 8.0}
+const MARKET_LOT := 10
+## What a unique on display gives the whole company, by what kind of item it is.
+const TROPHY_BONUS := {
+	"weapon": {"inc_damage": 4}, "armour": {"life_inc": 4}, "jewellery": {"rarity": 6, "all_res": 3},
+	"quiver": {"inc_damage": 4}, "flask": {"wound_recovery": 10}, "other": {"inc_damage": 2},
+}
+## Each castle banner, while a trophy hall stands.
+const BANNER_BONUS := {"inc_damage": 3, "life_inc": 3}
 
 ## The armory is part of the stronghold map but has no levels: it is the Company tab.
 const ARMORY := {"name": "Armory", "icon": Vector2i(38, 3), "text": "Every PoE2 item lands here. Gear up your fighters."}
@@ -204,6 +242,15 @@ static func warbands(state: Dictionary) -> int:
 
 static func scout_multiplier(state: Dictionary) -> float:
 	return info("war_table", maxi(1, level(state, "war_table"))).scout
+
+
+## The built single building of a kind (forge, market, trophy hall) as {"id", "level"}, or {}.
+static func single(state: Dictionary, kind: String) -> Dictionary:
+	for id in state.buildings:
+		var b: Dictionary = state.buildings[id]
+		if b.kind == kind and int(b.level) > 0:
+			return {"id": id, "level": int(b.level)}
+	return {}
 
 
 ## The built infirmary's {"id", "beds", "speed"}, or {} if there is none yet.
@@ -364,11 +411,82 @@ static func effect_text(kind: String, lvl: int) -> String:
 			return text
 		"infirmary":
 			return "%d beds. Wounds heal %sx as fast in a bed." % [d.beds, String.num(d.speed, 1).trim_suffix(".0")]
+		"forge":
+			var orbs: Array = ["Transmutation, Augmentation, Regal, Alchemy", "Exalted, Chaos, Annulment, Essences",
+				"Divine and Vaal"]
+			return "Salvage gives %d%% iron. Uses %s orbs." % [roundi(d.salvage * 100.0), ", ".join(orbs.slice(0, d.orbs))]
+		"market":
+			return "Takes a %d%% cut on trades. Items sell for %d%% more." % [roundi(d.spread * 100.0), roundi(d.items * 100.0)]
+		"trophy_hall":
+			return "%d places for uniques on display, plus every castle banner." % d.slots
 	if BUILDINGS[kind].has("makes"):
 		return "%d worker slots. Each worker makes %s %s per hour." % [
 			d.slots, String.num(float(BUILDINGS[kind].rate) * d.mult, 1).trim_suffix(".0"), BUILDINGS[kind].makes]
 	return ""
 
 
-static func sell_price(item: Dictionary) -> int:
-	return int(item.get("value", 1)) * SELL_MULTIPLIER
+## What selling an item pays. A market adds its share on top.
+static func sell_price(state: Dictionary, item: Dictionary) -> int:
+	var bonus := 0.0
+	var market := single(state, "market")
+	if not market.is_empty():
+		bonus = info("market", market.level).items
+	return roundi(int(item.get("value", 1)) * SELL_MULTIPLIER * (1.0 + bonus))
+
+
+# --- Market and trophies ------------------------------------------------------
+
+## How a resource's price stands this hour: 0.7 (cheap) to 1.4 (dear). Same for every player.
+static func market_swing(state: Dictionary, key: String) -> float:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s:%d" % [key, floori(float(state.clock) / 3600.0)])
+	return snappedf(rng.randf_range(0.7, 1.4), 0.01)
+
+
+## Gold for one lot of 10, buying and selling, at the market's level. {} without a market.
+static func market_prices(state: Dictionary, key: String) -> Dictionary:
+	var market := single(state, "market")
+	if market.is_empty():
+		return {}
+	var spread: float = info("market", market.level).spread
+	var each: float = MARKET_BASE[key] * market_swing(state, key)
+	return {"buy": ceili(each * (1.0 + spread) * MARKET_LOT), "sell": maxi(1, floori(each * (1.0 - spread) * MARKET_LOT)),
+		"swing": market_swing(state, key)}
+
+
+static func market_minutes_left(state: Dictionary) -> float:
+	return 60.0 - fmod(float(state.clock), 3600.0) / 60.0
+
+
+static func trophy_slots(state: Dictionary) -> int:
+	var hall := single(state, "trophy_hall")
+	return 0 if hall.is_empty() else info("trophy_hall", hall.level).slots
+
+
+static func trophy_bonus(item: Dictionary) -> Dictionary:
+	var cat := ItemStats.category(item)
+	return TROPHY_BONUS.get(cat, TROPHY_BONUS.other)
+
+
+## Everything the trophy hall gives the company, as stat bonuses for FighterStats.compute.
+static func company_bonus(state: Dictionary) -> Dictionary:
+	var out := {}
+	if single(state, "trophy_hall").is_empty():
+		return out
+	for item in state.armory.values():
+		if item.get("trophy", false):
+			for key in trophy_bonus(item):
+				out[key] = out.get(key, 0.0) + float(trophy_bonus(item)[key])
+	for _banner in state.get("banners", []):
+		for key in BANNER_BONUS:
+			out[key] = out.get(key, 0.0) + float(BANNER_BONUS[key])
+	return out
+
+
+static func bonus_text(bonus: Dictionary) -> String:
+	var words := {"inc_damage": "%d%% more damage", "life_inc": "%d%% more life", "rarity": "%d%% more loot",
+		"all_res": "+%d%% elemental resists", "wound_recovery": "wounds heal %d%% faster"}
+	var parts := PackedStringArray()
+	for key in bonus:
+		parts.append(words.get(key, key + " %d") % roundi(bonus[key]))
+	return ", ".join(parts)

@@ -14,8 +14,9 @@ const STEPS := [
 
 ## After the first steps, in order. Done goals are skipped, whatever order they were reached in.
 const GOALS := [
-	["take", "wolfwood"], ["keep", 2], ["take", "ashford"], ["take", "hideout"], ["keep", 3],
-	["take", "crypt"], ["take", "stonewatch"], ["keep", 4], ["take", "redcliff"],
+	["take", "wolfwood"], ["keep", 2], ["build", "forge"], ["take", "ashford"], ["take", "hideout"], ["keep", 3],
+	["take", "crypt"], ["take", "stonewatch"], ["take", "redcliff"], ["war_table", 2], ["take", "ember_village"],
+	["keep", 4], ["take", "blackfort"], ["war_table", 3], ["take", "stormhold"], ["take", "frostspire"],
 ]
 
 
@@ -57,4 +58,13 @@ static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: 
 			return {"kind": "goal", "id": "keep_%d" % goal[1],
 				"text": "Upgrade the keep to %s" % StrongholdRules.STAGES[int(goal[1]) - 1],
 				"link": {"tab": "Stronghold", "building": "keep"}}
-	return {"kind": "done", "id": "done", "text": "The Borderlands are yours. More lands come soon.", "link": {"tab": "War Table"}}
+		if goal[0] == "war_table" and StrongholdRules.level(state, "war_table") < int(goal[1]):
+			var region: String = WorldRules.REGION_ORDER[int(goal[1]) - 1]
+			return {"kind": "goal", "id": "war_table_%d" % goal[1],
+				"text": "Upgrade the war table to reach %s" % WorldRules.REGIONS[region].name,
+				"link": {"tab": "Stronghold", "building": "war_table"}}
+		if goal[0] == "build" and not state.buildings.values().any(func(b: Dictionary) -> bool: return b.kind == goal[1]):
+			return {"kind": "goal", "id": "build_" + goal[1],
+				"text": "Build a %s: salvage spare gear for iron, craft with your orbs" % StrongholdRules.building_name(goal[1]).to_lower(),
+				"link": {"tab": "Stronghold", "empty_plot": true}}
+	return {"kind": "done", "id": "done", "text": "The Frost King is beaten. The stronghold is yours.", "link": {"tab": "War Table"}}

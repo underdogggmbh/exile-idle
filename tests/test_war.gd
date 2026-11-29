@@ -130,6 +130,7 @@ func _run() -> bool:
 	check("raids finish while the game is closed", hold.state.runs.size(), 0)
 
 	hold.free()
+	_regions_and_expeditions()
 	return true
 
 
@@ -183,4 +184,67 @@ func _print_table(hold: Node, members: Array) -> void:
 		print("  %-22s %-7s power %4d  dps %4d  life %4d" % [f.name.left(22), f.stats.role, f.stats.power, f.stats.dps, f.stats.life])
 	for location_id in WorldRules.LOCATIONS:
 		var loc: Dictionary = WorldRules.LOCATIONS[location_id]
-		print("  tier %d %-18s %3d%%" % [loc.tier, loc.name, roundi(Combat.win_chance(band, WorldRules.enemy_group(location_id), 20) * 100.0)])
+		print("  tier %2d %-18s %-12s %3d%%" % [loc.tier, loc.name, WorldRules.region_of(location_id),
+			roundi(Combat.win_chance(band, WorldRules.enemy_group(location_id), 20) * 100.0)])
+
+
+## Regions 2 and 3 open with castles and the war table; a waystone becomes a one-time expedition.
+func _regions_and_expeditions() -> void:
+	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
+	hold._rng.seed = 9
+	hold.state = hold.new_state()
+	var s: Dictionary = hold.state
+	check("three regions", WorldRules.REGION_ORDER.size(), 3)
+	check("every place has a region", WorldRules.LOCATIONS.keys().all(func(id: String) -> bool:
+		return WorldRules.REGIONS.has(WorldRules.region_of(id))), true)
+	check("the borderlands are open", hold.region_open("borderlands"), true)
+	check("the marches are closed at first", hold.region_open("marches"), false)
+	check("so is a place in them", hold.location_open("cinder_mill"), false)
+	check("the reason names Redcliff and the war table", hold.locked_reason("cinder_mill").contains("Redcliff")
+		and hold.locked_reason("cinder_mill").contains("war table"), true)
+	s.world.redcliff.beaten = 1
+	check("still closed with a level 1 war table", hold.region_open("marches"), false)
+	s.buildings.war_table.level = 2
+	check("open with Redcliff taken and war table 2", hold.region_open("marches"), true)
+	check("Blackfort waits for the quarry", hold.location_open("blackfort"), false)
+	check("the peaks need Blackfort", hold.region_open("peaks"), false)
+	check("the Frost King is deadly for a young company", hold.difficulty("frostspire").word, "Deadly")
+
+	var waystone: Dictionary = {}
+	for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
+		var item := PoeItemParser.parse(text)
+		if ItemStats.category(item) == "waystone":
+			waystone = item
+	var trip := WorldRules.expedition(waystone)
+	check("a tier 15 waystone makes a tier 13 expedition", trip.tier, 13)
+	check("pack size adds enemies", trip.effects.pack > 0.3, true)
+	check("extra packs add more", trip.effects.pack > 0.8, true)
+	check("the curse lowers your resists", trip.effects.get("curse_res", 0.0), -20.0)
+	check("item rarity adds loot", trip.effects.rarity > 0.1, true)
+	var count := 0
+	for entry in trip.enemies:
+		count += int(entry[1])
+	check("more enemies than the base five", count > 5, true)
+	check("every mod line is explained", trip.lines.all(func(l: Dictionary) -> bool: return l.effect != ""), true)
+	check("the same waystone gives the same expedition", WorldRules.expedition(waystone).enemies, trip.enemies)
+	var band: Array = hold.warband([{"id": s.fighters.keys()[0], "row": "front"}])
+	var cursed: Array = WorldRules.cursed_warband(band, trip)
+	check("the curse is on a copy", band[0].stats.resists.fire != cursed[0].stats.resists.fire or band[0].stats.resists_raw.fire < -55, true)
+
+	var stone_id: String = hold.add_item(waystone, "Dani").event.item_id
+	var members: Array = []
+	for fighter_id in hold.ready_fighters():
+		members.append({"id": fighter_id, "row": "front"})
+	s.resources.provisions = 200
+	s.buildings.war_table.level = 1
+	check("expeditions need war table 2", hold.send_expedition(stone_id, members).ok, false)
+	s.buildings.war_table.level = 2
+	check("send the expedition", hold.send_expedition(stone_id, members).ok, true)
+	check("the waystone is used up", s.armory.has(stone_id), false)
+	var run: Dictionary = s.runs.values()[0]
+	check("the run carries its place", run.place.kind, "expedition")
+	hold.advance(3.0 * 3600.0)
+	check("the expedition comes back", s.runs.is_empty(), true)
+	check("it has a report", s.reports[0].location_name.begins_with("Expedition"), true)
+	check("no send again for a used waystone", s.news[0].get("action", {}).is_empty() or s.news[0].kind not in ["win", "loss"], true)
+	hold.free()
