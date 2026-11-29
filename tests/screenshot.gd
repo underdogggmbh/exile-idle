@@ -1,5 +1,6 @@
 extends SceneTree
-## Renders the main screens with the sample items and saves PNGs.
+## Renders the main screens and saves PNGs, walking through what a first-time player sees:
+## a fresh start, the first items, a raid, the report, the tavern, the news and the welcome back card.
 ## Needs a display: xvfb-run godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
 ## Never saves the game, so a real save file is left alone.
 
@@ -7,7 +8,9 @@ var _frame := 0
 var _out := "user://"
 var _hold: Node
 var _bridge: Node
+var _settings: Node
 var _main: Node
+var _modal: Node
 
 
 func _initialize() -> void:
@@ -16,9 +19,13 @@ func _initialize() -> void:
 			_out = arg.trim_prefix("--out=")
 	_hold = root.get_node("Stronghold")
 	_bridge = root.get_node("ItemBridge")
+	_settings = root.get_node("Settings")
+	_settings.guide_hidden = false
+	_settings.news_seen_id = 0
 	_hold.set_process(false)
 	_hold._rng.seed = 5
 	_hold.state = _hold.new_state()
+	_hold.away_report = {}
 	_hold.advance(1.0)
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
@@ -27,10 +34,20 @@ func _initialize() -> void:
 func _process(_delta: float) -> bool:
 	_frame += 1
 	match _frame:
-		5:
+		20:
+			_shot("0_first_start.png")
+		21:
+			_main.go({"tab": "War Table"})
+		36:
+			_shot("0_first_war_table.png")
+			_main.go({"tab": "Company"})
+		42:
 			for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
 				_bridge.submit_text(text)
-		10:
+			_main.go({"tab": "Company", "fighter": _fighter("witch")})
+		60:
+			_shot("1_items_arrived.png")
+		62:
 			var poacher := _fighter("poacher")
 			_hold.state.fighters[poacher].attributes.str = 30
 			_hold.equip(poacher, _item("Dragon Core"), "weapon")
@@ -40,32 +57,41 @@ func _process(_delta: float) -> bool:
 			_hold.equip(_fighter("witch"), _item("Greater Life Flask"), "flask1")
 			var farmhand: Dictionary = _hold.state.fighters[_fighter("farmhand")]
 			Progression.add_xp(farmhand, 400.0, _hold._rng)
-			_main._company.select_fighter(farmhand.id)
-		40:
-			_shot("1_company.png")
-		42:
+			_hold.changed.emit()
+			_main.go({"tab": "Company", "fighter": farmhand.id})
+		80:
+			_shot("2_company.png")
+		82:
 			_hold.state.world.ashford.scouted = true
-			_main._top.select("War Table")
-			_main._war.selected = "ashford"
-			_main._war._chosen = {_fighter("poacher"): "back", _fighter("witch"): "back"}
-			_main._war.refresh()
-		70:
-			_shot("2_war_table.png")
-		72:
+			_main.go({"tab": "War Table", "location": "ashford"})
+		100:
+			_shot("3_war_table.png")
+		102:
 			_hold.send_run("ashford", [{"id": _fighter("poacher"), "row": "back"}, {"id": _fighter("witch"), "row": "back"}])
 			_hold.advance(5.0 * 60.0)
-			_main._war.refresh()
-		100:
-			_shot("3_raid_under_way.png")
-		102:
+			_main.go({"tab": "War Table", "location": "millbrook"})
+		120:
+			_shot("4_raid_under_way.png")
+		122:
 			_hold.advance(60.0 * 60.0)
-			_main._war.show_reports()
-		130:
-			_shot("4_report.png")
-		132:
-			_main._top.select("Tavern")
+			_main.go({"tab": "War Table", "reports": true})
+		140:
+			_shot("5_report.png")
+		142:
+			_main.go({"tab": "Tavern"})
 		160:
-			_shot("5_tavern.png")
+			_shot("6_tavern.png")
+		162:
+			_main._feed.open()
+		180:
+			_shot("7_news.png")
+		182:
+			_main._feed.close()
+			_main.go({"tab": "Company"})
+			_hold.away_report = {"seconds": 5.5 * 3600.0, "capped": false, "gold": 182.0, "first_news": 1}
+			_main._welcome_back()
+		200:
+			_shot("8_welcome_back.png")
 			return true
 	return false
 

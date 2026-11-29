@@ -3,12 +3,12 @@ extends HBoxContainer
 ## Roster on the left, the selected fighter (paper doll and stats) in the middle, the armory on the right.
 
 const FILTERS := {
-	"All": [],
+	"Gear": ["weapon", "quiver", "armour", "jewellery", "flask"],
 	"Weapons": ["weapon", "quiver"],
 	"Armour": ["armour"],
 	"Jewellery": ["jewellery"],
 	"Flasks": ["flask"],
-	"Other": ["gem", "currency", "waystone", "other"],
+	"Stash": ["gem", "currency", "waystone", "other"],
 }
 ## Paper doll layout, PoE style.
 const DOLL := [
@@ -17,13 +17,17 @@ const DOLL := [
 	["gloves", "belt", "boots"],
 	["ring2", "flask1", "flask2"],
 ]
-const NOT_WEARABLE_USE := {
-	"gem": "Library (coming)", "currency": "Forge (coming)", "waystone": "War table (coming)", "other": "Market (coming)",
+const STASH_USE := {
+	"gem": "For the library, later", "currency": "For the forge, later",
+	"waystone": "For expeditions, later", "other": "Kept for later",
 }
+const RESISTS := [["fire", "Fire"], ["cold", "Cold"], ["lightning", "Lightning"], ["chaos", "Chaos"]]
 
 var selected := ""
-var _filter := "All"
+var _filter := "Gear"
 var _slot_filter := ""
+var _flash_item := ""
+var _flagged := {}
 
 var _roster: VBoxContainer
 var _fighter_box: VBoxContainer
@@ -56,6 +60,19 @@ func select_fighter(fighter_id: String) -> void:
 	refresh()
 
 
+## Flashes an item's row the next time the armory is drawn (it just arrived).
+## Gear that lands while another filter is open switches to Gear, so the new item is in view.
+## Stash items do not switch: the news line already says where they went.
+func flash_item(item_id: String) -> void:
+	var item: Dictionary = Stronghold.state.armory.get(item_id, {})
+	_flash_item = item_id
+	if CompanyRules.is_wearable(item) and not FILTERS[_filter].has(ItemStats.category(item)):
+		_filter = "Gear"
+		_filter_buttons[_filter].button_pressed = true
+	_slot_filter = ""
+	_refresh_armory()
+
+
 func refresh() -> void:
 	if selected == "" or not Stronghold.state.fighters.has(selected):
 		selected = Stronghold.state.fighters.keys()[0] if not Stronghold.state.fighters.is_empty() else ""
@@ -81,7 +98,7 @@ func _build() -> void:
 	roster_scroll.add_child(_roster)
 
 	var middle := UiKit.panel(Tiles.PANEL, 14)
-	middle.custom_minimum_size = Vector2(460, 0)
+	middle.custom_minimum_size = Vector2(470, 0)
 	add_child(middle)
 	var middle_scroll := ScrollContainer.new()
 	middle_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -101,23 +118,22 @@ func _build() -> void:
 	add_child(right)
 	_armory_title = UiKit.heading("Armory")
 	right.add_child(_armory_title)
-	var filters := HBoxContainer.new()
-	filters.add_theme_constant_override("separation", 4)
+	var filters := HFlowContainer.new()
+	filters.add_theme_constant_override("h_separation", 4)
+	filters.add_theme_constant_override("v_separation", 4)
 	right.add_child(filters)
 	var group := ButtonGroup.new()
 	for filter_name in FILTERS:
-		var b := Button.new()
-		b.text = filter_name
-		b.toggle_mode = true
-		b.button_group = group
-		b.focus_mode = FOCUS_NONE
-		b.pressed.connect(func() -> void:
+		var b := UiKit.toggle(filter_name, group, func() -> void:
 			_filter = filter_name
 			_slot_filter = ""
 			_refresh_armory())
+		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		if filter_name == "Stash":
+			b.tooltip_text = UiKit.TIPS.stash
 		filters.add_child(b)
 		_filter_buttons[filter_name] = b
-	_filter_buttons["All"].button_pressed = true
+	_filter_buttons[_filter].button_pressed = true
 	var armory_scroll := ScrollContainer.new()
 	armory_scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	armory_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -132,19 +148,27 @@ func _build() -> void:
 
 func _refresh_roster() -> void:
 	UiKit.clear(_roster)
-	var upgrades := {}
-	for item in Stronghold.state.armory.values():
-		var target: String = item.get("upgrade_for", "")
-		if item.get("fresh", false) and target != "":
-			upgrades[target] = upgrades.get(target, 0) + 1
 	for fighter_id in Stronghold.state.fighters:
-		_roster.add_child(_roster_card(fighter_id, upgrades.get(fighter_id, 0)))
+		var f: Dictionary = Stronghold.state.fighters[fighter_id]
+		var upgrades := 0 if f.status == "run" else Stronghold.upgrades_for(fighter_id, true).size()
+		var card := _roster_card(fighter_id, upgrades)
+		_roster.add_child(card)
+		# A one-time flash when a fighter newly needs you (perk to pick, new upgrade). Then calm.
+		var flag := "%d|%d" % [f.perk_choices.size(), upgrades]
+		if _flagged.has(fighter_id) and _flagged[fighter_id] != flag and (not f.perk_choices.is_empty() or upgrades > 0):
+			(func() -> void: UiKit.flash(card)).call_deferred()
+		_flagged[fighter_id] = flag
 
 
 func _roster_card(fighter_id: String, upgrade_count: int) -> Control:
 	var f: Dictionary = Stronghold.state.fighters[fighter_id]
 	var stats := Stronghold.stats_of(fighter_id)
 	var card := UiKit.panel(Tiles.PANEL_LIGHT if fighter_id == selected else Tiles.PANEL, 8)
+	if fighter_id == selected:
+		var style := UiKit.box(Tiles.PANEL_LIGHT, 6, 8)
+		style.border_color = Tiles.GOLD
+		style.border_width_left = 3
+		card.add_theme_stylebox_override("panel", style)
 	card.mouse_filter = MOUSE_FILTER_STOP
 	card.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	card.gui_input.connect(func(event: InputEvent) -> void:
@@ -158,24 +182,21 @@ func _roster_card(fighter_id: String, upgrade_count: int) -> Control:
 	text.size_flags_horizontal = SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 0)
 	row.add_child(text)
-	var name_label := UiKit.label(f.name, 15)
-	name_label.clip_text = true
-	text.add_child(name_label)
-	text.add_child(UiKit.label("Level %d %s" % [f.level, CompanyRules.BACKGROUNDS[f.background].name], 12, Tiles.TEXT_DIM))
-	var status := UiKit.label(status_text(f), 12, status_color(f))
-	status.clip_text = true
-	text.add_child(status)
+	text.add_child(UiKit.short_label(f.name, UiKit.BODY))
+	text.add_child(UiKit.label("Level %d %s" % [f.level, CompanyRules.BACKGROUNDS[f.background].name], UiKit.SMALL, Tiles.TEXT_DIM))
+	var status := status_text(f)
+	text.add_child(UiKit.tip(UiKit.short_label(status.trim_suffix(", training at home"), UiKit.SMALL, status_color(f)), status))
 	var right := VBoxContainer.new()
 	right.add_theme_constant_override("separation", 0)
 	row.add_child(right)
-	var power := UiKit.label(UiKit.short(stats.power), 16, Tiles.GOLD)
+	var power := UiKit.label("power %s" % UiKit.short(stats.power), UiKit.SMALL, Tiles.GOLD)
 	power.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	UiKit.tip(power, UiKit.TIPS.power)
 	right.add_child(power)
 	if upgrade_count > 0:
-		var up := UiKit.label("%d new" % upgrade_count, 12, Tiles.GOOD)
+		var up := UiKit.label(UiKit.plural(upgrade_count, "upgrade"), UiKit.SMALL, Tiles.GOOD)
 		up.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		up.tooltip_text = "New items in the armory that make this fighter stronger."
-		up.mouse_filter = MOUSE_FILTER_PASS
+		UiKit.tip(up, UiKit.TIPS.upgrade)
 		right.add_child(up)
 	return card
 
@@ -184,8 +205,9 @@ func _roster_card(fighter_id: String, upgrade_count: int) -> Control:
 
 func _refresh_fighter() -> void:
 	UiKit.clear(_fighter_box)
+	_status_label = null
 	if selected == "":
-		_fighter_box.add_child(UiKit.label("No fighters yet.", 16, Tiles.TEXT_DIM))
+		_fighter_box.add_child(UiKit.label("No fighters yet. Hire some at the tavern.", UiKit.BODY, Tiles.TEXT_DIM))
 		return
 	var f: Dictionary = Stronghold.state.fighters[selected]
 	var stats := Stronghold.stats_of(selected)
@@ -197,26 +219,24 @@ func _refresh_fighter() -> void:
 	titles.size_flags_horizontal = SIZE_EXPAND_FILL
 	titles.add_theme_constant_override("separation", 0)
 	header.add_child(titles)
-	titles.add_child(UiKit.label(f.name, 22))
-	var sub := UiKit.label("%s, level %d, %d gold per hour" % [bg.name, f.level, f.wage], 13, Tiles.TEXT_DIM)
-	sub.tooltip_text = bg.text
-	sub.mouse_filter = MOUSE_FILTER_PASS
+	titles.add_child(UiKit.short_label(f.name, UiKit.TITLE))
+	var sub := UiKit.label("%s, level %d, wage %d gold per hour" % [bg.name, f.level, f.wage], UiKit.SMALL, Tiles.TEXT_DIM)
+	UiKit.tip(sub, bg.text + "\n\n" + UiKit.TIPS.wage)
 	titles.add_child(sub)
 	var power_box := VBoxContainer.new()
 	power_box.add_theme_constant_override("separation", 0)
 	header.add_child(power_box)
-	var power := UiKit.label(UiKit.short(stats.power), 26, Tiles.GOLD)
+	var power := UiKit.label(UiKit.short(stats.power), UiKit.HUGE, Tiles.GOLD)
 	power.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	power.tooltip_text = "Power: damage and survivability combined. Higher is better."
-	power.mouse_filter = MOUSE_FILTER_PASS
+	UiKit.tip(power, UiKit.TIPS.power)
 	power_box.add_child(power)
-	var power_word := UiKit.label("power", 11, Tiles.TEXT_DIM)
+	var power_word := UiKit.label("power", UiKit.SMALL, Tiles.TEXT_DIM)
 	power_word.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	power_box.add_child(power_word)
 
 	_fighter_box.add_child(_xp_row(f))
 	if f.perk_choices.is_empty():
-		_status_label = UiKit.label(status_text(f), 14, status_color(f))
+		_status_label = UiKit.label(status_text(f), UiKit.BODY, status_color(f))
 		_fighter_box.add_child(_status_label)
 	else:
 		_fighter_box.add_child(_perk_picker(f))
@@ -228,10 +248,12 @@ func _refresh_fighter() -> void:
 		var t: Dictionary = CompanyRules.TRAITS[trait_id]
 		var chip := UiKit.panel(Tiles.PANEL_LIGHT, 4)
 		chip.tooltip_text = t.text
-		chip.add_child(UiKit.label(t.name, 13))
+		chip.add_child(UiKit.label(t.name, UiKit.SMALL))
 		traits_row.add_child(chip)
 	var attrs: Dictionary = stats.attributes
-	traits_row.add_child(UiKit.label("   Str %d   Dex %d   Int %d" % [attrs.str, attrs.dex, attrs.int], 14))
+	var attr_label := UiKit.label("   Str %d   Dex %d   Int %d" % [attrs.str, attrs.dex, attrs.int], UiKit.BODY)
+	UiKit.tip(attr_label, "Strength: life. Dexterity: evasion and attack speed. Intelligence: energy shield and spells.\nItems need enough of them.")
+	traits_row.add_child(attr_label)
 
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 16)
@@ -240,11 +262,19 @@ func _refresh_fighter() -> void:
 	left_column.add_theme_constant_override("separation", 10)
 	body.add_child(left_column)
 	left_column.add_child(_paper_doll(f))
+	var upgrades := Stronghold.upgrades_for(selected).size() if f.status != "run" else 0
+	if upgrades > 0:
+		var best := UiKit.primary("Equip best (%d)" % upgrades, func() -> void: Stronghold.equip_best(selected))
+		best.tooltip_text = "Puts on every armory item that makes %s stronger." % f.name.split(" ")[0]
+		left_column.add_child(best)
 	left_column.add_child(_focus_picker(f))
 	left_column.add_child(_perk_list(f))
 	body.add_child(_stat_sheet(stats))
-	var dismiss := UiKit.button("Dismiss %s" % f.name.split(" ")[0], func() -> void: Stronghold.dismiss(f.id))
-	dismiss.tooltip_text = "Let them go. Their gear stays in the armory."
+	var first: String = f.name.split(" ")[0]
+	var dismiss := UiKit.danger("Dismiss %s" % first, func() -> void:
+		Modal.ask(self, "Dismiss %s?" % first,
+			"%s leaves the company for good. Their gear stays in the armory." % f.name,
+			"Dismiss", func() -> void: Stronghold.dismiss(f.id)))
 	dismiss.size_flags_horizontal = SIZE_SHRINK_END
 	_fighter_box.add_child(dismiss)
 
@@ -252,40 +282,31 @@ func _refresh_fighter() -> void:
 func _xp_row(f: Dictionary) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(UiKit.label("Level %d" % f.level, 14))
+	row.add_child(UiKit.label("Level %d" % f.level, UiKit.BODY))
 	var bar := ProgressBar.new()
 	bar.custom_minimum_size = Vector2(160, 10)
 	bar.size_flags_vertical = SIZE_SHRINK_CENTER
 	bar.show_percentage = false
 	bar.max_value = Progression.xp_to_next(f.level)
 	bar.value = f.xp
-	bar.add_theme_stylebox_override("background", UiKit.box(Tiles.PANEL_LIGHT, 3))
-	bar.add_theme_stylebox_override("fill", UiKit.box(Tiles.GOOD.darkened(0.3), 3))
 	row.add_child(bar)
-	row.add_child(UiKit.label("%d / %d XP" % [f.xp, Progression.xp_to_next(f.level)], 12, Tiles.TEXT_DIM))
+	row.add_child(UiKit.label("%d / %d XP" % [f.xp, Progression.xp_to_next(f.level)], UiKit.SMALL, Tiles.TEXT_DIM))
 	return row
 
 
 func _focus_picker(f: Dictionary) -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 2)
-	var title := UiKit.heading("Training")
-	title.tooltip_text = "Idle fighters drill in the barracks for XP. Each level adds %d to the trained attribute." % Progression.ATTRIBUTE_PER_LEVEL
-	title.mouse_filter = MOUSE_FILTER_PASS
-	box.add_child(title)
+	box.add_child(UiKit.tip(UiKit.heading("Training at home"), UiKit.TIPS.training))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	box.add_child(row)
 	var group := ButtonGroup.new()
 	for attribute in ["str", "dex", "int"]:
-		var b := Button.new()
-		b.text = attribute.capitalize()
-		b.toggle_mode = true
-		b.button_group = group
-		b.focus_mode = FOCUS_NONE
+		var b := UiKit.toggle(attribute.capitalize(), group, func() -> void: Stronghold.set_focus(f.id, attribute))
 		b.button_pressed = f.focus == attribute
-		b.custom_minimum_size = Vector2(58, 0)
-		b.pressed.connect(func() -> void: Stronghold.set_focus(f.id, attribute))
+		b.custom_minimum_size = Vector2(60, 0)
+		b.tooltip_text = UiKit.TIPS.training
 		row.add_child(b)
 	return box
 
@@ -299,7 +320,7 @@ func _perk_list(f: Dictionary) -> Control:
 		var perk: Dictionary = Progression.PERKS[perk_id]
 		var chip := UiKit.panel(Tiles.PANEL_LIGHT, 4)
 		chip.tooltip_text = perk.text
-		chip.add_child(UiKit.label(perk.name, 12, Tiles.GOOD))
+		chip.add_child(UiKit.label(perk.name, UiKit.SMALL, Tiles.GOOD))
 		flow.add_child(chip)
 	return flow
 
@@ -307,21 +328,21 @@ func _perk_list(f: Dictionary) -> Control:
 func _perk_picker(f: Dictionary) -> Control:
 	var panel := UiKit.panel(Tiles.PANEL_LIGHT, 8)
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 4)
+	column.add_theme_constant_override("separation", 6)
 	panel.add_child(column)
-	column.add_child(UiKit.label("New level: pick a perk", 14, Tiles.GOOD))
+	column.add_child(UiKit.label("New level! Pick one perk:", UiKit.BODY, Tiles.GOOD))
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	column.add_child(row)
 	for perk_id in f.perk_choices[0]:
 		var perk: Dictionary = Progression.PERKS[perk_id]
-		var b := UiKit.button(perk.name, func() -> void: Stronghold.pick_perk(f.id, perk_id))
-		b.tooltip_text = perk.text
+		var b := UiKit.button("%s\n%s" % [perk.name, perk.text], func() -> void: Stronghold.pick_perk(f.id, perk_id))
+		b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 58)
+		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		b.tooltip_text = perk.text
 		row.add_child(b)
-	var hint := UiKit.label(" / ".join(f.perk_choices[0].map(func(p: String) -> String: return Progression.PERKS[p].text)), 12, Tiles.TEXT_DIM)
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
-	column.add_child(hint)
 	return panel
 
 
@@ -335,7 +356,7 @@ static func status_text(f: Dictionary) -> String:
 		return "%s, heals in %s" % [f.wound.name, UiKit.duration(float(f.wound.until) - Stronghold.state.clock)]
 	if not f.perk_choices.is_empty():
 		return "Level up! Pick a perk"
-	return "Ready"
+	return "Ready, training at home"
 
 
 static func status_color(f: Dictionary) -> Color:
@@ -368,11 +389,12 @@ func _slot_button(f: Dictionary, slot: String) -> Control:
 	b.expand_icon = true
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.texture_filter = TEXTURE_FILTER_NEAREST
+	b.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	var style := UiKit.box(Tiles.PANEL_LIGHT, 6, 10)
 	if item.is_empty():
 		b.icon = Tiles.texture(Tiles.SLOT_ICONS[slot])
-		b.modulate = Color(1, 1, 1, 0.35)
-		b.tooltip_text = "%s (empty)\nClick to show items for this slot." % CompanyRules.SLOT_NAMES[slot]
+		b.modulate = Color(1, 1, 1, 0.4)
+		b.tooltip_text = "%s: empty\nClick to see items for this slot." % CompanyRules.SLOT_NAMES[slot]
 		b.pressed.connect(func() -> void:
 			_slot_filter = slot
 			_refresh_armory())
@@ -382,8 +404,11 @@ func _slot_button(f: Dictionary, slot: String) -> Control:
 		style.set_border_width_all(2)
 		b.tooltip_text = UiKit.item_tooltip(item) + "\n\nClick to take it off."
 		b.pressed.connect(func() -> void: Stronghold.unequip(selected, slot))
-	for state_name in ["normal", "hover", "pressed", "disabled"]:
+	var hover := style.duplicate() as StyleBoxFlat
+	hover.bg_color = Tiles.BUTTON
+	for state_name in ["normal", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(state_name, style)
+	b.add_theme_stylebox_override("hover", hover)
 	if f.status == "run":
 		b.disabled = true
 		b.tooltip_text += "\n\nLocked while on a raid."
@@ -402,32 +427,30 @@ func _stat_sheet(stats: Dictionary) -> Control:
 	else:
 		col.add_child(_stat_row("Attacks", "%.2f per second" % stats.speed))
 	col.add_child(_stat_row("Critical hit", "%.1f%%" % stats.crit))
-	var types := HBoxContainer.new()
-	types.add_theme_constant_override("separation", 8)
+	var types := HFlowContainer.new()
+	types.add_theme_constant_override("h_separation", 8)
 	for kind in stats.dps_by_type:
-		var l := UiKit.label("%s %s" % [kind.capitalize(), UiKit.short(stats.dps_by_type[kind])], 12, Tiles.DAMAGE_COLORS[kind])
-		types.add_child(l)
+		types.add_child(UiKit.label("%s %s" % [kind.capitalize(), UiKit.short(stats.dps_by_type[kind])], UiKit.SMALL, Tiles.DAMAGE_COLORS[kind]))
 	col.add_child(types)
 
 	col.add_child(UiKit.heading("Defence"))
 	col.add_child(_stat_row("Life", UiKit.short(stats.life)))
 	if stats.energy_shield > 0:
 		col.add_child(_stat_row("Energy shield", UiKit.short(stats.energy_shield)))
-	col.add_child(_stat_row("Armour", UiKit.short(stats.armour)))
-	col.add_child(_stat_row("Evasion", UiKit.short(stats.evasion)))
+	col.add_child(_stat_row("Armour", UiKit.short(stats.armour), Tiles.TEXT, "Less damage from hits, best against physical."))
+	col.add_child(_stat_row("Evasion", UiKit.short(stats.evasion), Tiles.TEXT, "Chance to dodge attacks."))
 	if stats.block > 0:
 		col.add_child(_stat_row("Block", "%d%%" % stats.block))
-	var res := HBoxContainer.new()
-	res.add_theme_constant_override("separation", 10)
-	var res_label := UiKit.label("Resists", 14, Tiles.TEXT_DIM)
-	res_label.size_flags_horizontal = SIZE_EXPAND_FILL
-	res.add_child(res_label)
-	for kind in ["fire", "cold", "lightning", "chaos"]:
-		var value: float = stats.resists_raw[kind]
-		var l := UiKit.label("%d%%" % value, 14, Tiles.DAMAGE_COLORS[kind] if value >= 0 else Tiles.BAD)
-		l.tooltip_text = "%s resistance (max 75%%)" % kind.capitalize()
-		l.mouse_filter = MOUSE_FILTER_PASS
-		res.add_child(l)
+	col.add_child(UiKit.tip(UiKit.heading("Resists (max 75%)"), "Less elemental and chaos damage taken. Scout a place to see what it deals."))
+	var res := GridContainer.new()
+	res.columns = 4
+	res.add_theme_constant_override("h_separation", 8)
+	for pair in RESISTS:
+		var value: float = stats.resists_raw[pair[0]]
+		var name_label := UiKit.label(pair[1], UiKit.SMALL, Tiles.DAMAGE_COLORS[pair[0]])
+		name_label.size_flags_horizontal = SIZE_EXPAND_FILL
+		res.add_child(name_label)
+		res.add_child(UiKit.label("%d%%" % value, UiKit.SMALL, Tiles.BAD if value < 0 else Tiles.TEXT))
 	col.add_child(res)
 
 	var extras := PackedStringArray()
@@ -440,31 +463,26 @@ func _stat_sheet(stats: Dictionary) -> Control:
 	if stats.rarity != 0:
 		extras.append("%+d%% loot" % stats.rarity)
 	if stats.flasks.size() > 0:
-		extras.append("%d flask%s" % [stats.flasks.size(), "s" if stats.flasks.size() > 1 else ""])
+		extras.append(UiKit.plural(stats.flasks.size(), "flask"))
 	if not extras.is_empty():
 		col.add_child(UiKit.heading("Extras"))
-		var extra := UiKit.label(", ".join(extras), 13)
+		var extra := UiKit.label(", ".join(extras), UiKit.SMALL)
 		extra.autowrap_mode = TextServer.AUTOWRAP_WORD
 		col.add_child(extra)
 	if not stats.unknown.is_empty():
-		var u := UiKit.label("%d mods have no effect yet" % stats.unknown.size(), 12, Tiles.TEXT_DIM)
-		u.tooltip_text = "\n".join(stats.unknown)
-		u.mouse_filter = MOUSE_FILTER_PASS
+		var u := UiKit.label("%s with no effect yet" % UiKit.plural(stats.unknown.size(), "mod"), UiKit.SMALL, Tiles.TEXT_DIM)
+		UiKit.tip(u, "\n".join(stats.unknown))
 		col.add_child(u)
 	return col
 
 
 func _stat_row(title: String, value: String, color: Color = Tiles.TEXT, tooltip: String = "") -> Control:
 	var row := HBoxContainer.new()
-	var l := UiKit.label(title, 14, Tiles.TEXT_DIM)
-	l.size_flags_horizontal = SIZE_EXPAND_FILL
-	l.clip_text = true
+	var l := UiKit.short_label(title, UiKit.SMALL, Tiles.TEXT_DIM)
 	row.add_child(l)
-	var v := UiKit.label(value, 14, color)
-	row.add_child(v)
+	row.add_child(UiKit.label(value, UiKit.BODY, color))
 	if tooltip != "":
-		row.tooltip_text = tooltip
-		row.mouse_filter = MOUSE_FILTER_PASS
+		UiKit.tip(row, tooltip)
 	return row
 
 
@@ -484,37 +502,54 @@ func _refresh_armory() -> void:
 	var current := Stronghold.stats_of(selected) if not f.is_empty() else {}
 
 	var rows: Array = []
+	var counts := {}
 	for item in armory.values():
+		var category := ItemStats.category(item)
+		for filter_name in FILTERS:
+			if category in FILTERS[filter_name]:
+				counts[filter_name] = counts.get(filter_name, 0) + 1
 		if not _passes_filter(item):
 			continue
 		var fit := {}
 		if not f.is_empty() and CompanyRules.is_wearable(item):
 			fit = FighterStats.best_fit(f, armory, item, current)
 		rows.append({"item": item, "fit": fit, "owner": Stronghold.worn_by(item.id)})
+	for filter_name in FILTERS:
+		var n: int = counts.get(filter_name, 0)
+		_filter_buttons[filter_name].text = filter_name if n == 0 else "%s %d" % [filter_name, n]
 
 	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return _sort_key(a) > _sort_key(b))
 
-	var title := "Armory: %d items" % armory.size()
+	var title := "Armory"
 	if _slot_filter != "":
-		title += ", showing %s" % CompanyRules.SLOT_NAMES[_slot_filter].to_lower()
+		title += ": items for the %s slot" % CompanyRules.SLOT_NAMES[_slot_filter].to_lower()
+	elif not f.is_empty():
+		title += ": best for %s first" % f.name.split(" ")[0]
 	_armory_title.text = title.to_upper()
 	if rows.is_empty():
-		var hint := "Nothing here yet. Hover an item in PoE2 and press %s." % ItemBridge.hotkey if armory.is_empty() else "Nothing that fits."
-		_armory_list.add_child(UiKit.label(hint, 15, Tiles.TEXT_DIM))
+		var hint := "Nothing here yet. Hover an item in PoE2 and press %s. It lands here." % ItemBridge.hotkey
+		if not armory.is_empty():
+			hint = "Nothing here for this filter."
+		var l := UiKit.label(hint, UiKit.BODY, Tiles.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_armory_list.add_child(l)
 		return
 	for row in rows:
-		_armory_list.add_child(_armory_row(row))
+		var card := _armory_row(row)
+		_armory_list.add_child(card)
+		if row.item.id == _flash_item:
+			(func() -> void: UiKit.flash(card, 1.6)).call_deferred()
+	_flash_item = ""
 
 
 func _passes_filter(item: Dictionary) -> bool:
 	if _slot_filter != "":
 		return _slot_filter in CompanyRules.slots_for(item)
-	var allowed: Array = FILTERS[_filter]
-	return allowed.is_empty() or ItemStats.category(item) in allowed
+	return ItemStats.category(item) in FILTERS[_filter]
 
 
-## New upgrades first, then by power gain, then newest.
+## New upgrades first, then by power gain, then newest. Worn items last.
 func _sort_key(row: Dictionary) -> float:
 	var key: float = row.item.get("arrived_at", 0.0) / 1e10
 	var fit: Dictionary = row.fit
@@ -541,8 +576,7 @@ func _armory_row(row: Dictionary) -> Control:
 	text.size_flags_horizontal = SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 0)
 	line.add_child(text)
-	var name_label := UiKit.label(item.name, 15, Tiles.RARITY_COLORS.get(item.rarity, Tiles.TEXT))
-	name_label.clip_text = true
+	var name_label := UiKit.short_label(item.name, UiKit.BODY, Tiles.RARITY_COLORS.get(item.rarity, Tiles.TEXT))
 	name_label.mouse_filter = MOUSE_FILTER_PASS
 	text.add_child(name_label)
 	var sub: String = item.item_class
@@ -550,35 +584,49 @@ func _armory_row(row: Dictionary) -> Control:
 		sub += ", ilvl %d" % item.item_level
 	if item.get("max_stack", 1) > 1:
 		sub += ", %d" % item.stack_size
-	text.add_child(UiKit.label(sub, 12, Tiles.TEXT_DIM))
+	text.add_child(UiKit.short_label(sub, UiKit.SMALL, Tiles.TEXT_DIM))
 
-	var badge := _badge(item, fit, row.owner)
-	line.add_child(badge)
+	line.add_child(_badge(item, fit, row.owner))
 
 	if CompanyRules.is_wearable(item) and row.owner != selected and not fit.is_empty() and fit.problem == "":
-		var equip := UiKit.button("Equip", func() -> void: Stronghold.equip(selected, item.id, fit.slot))
+		# Green only for a free item that helps. Taking gear from someone else stays a plain button.
+		var gain: bool = fit.power_after > fit.power_before and row.owner == ""
+		var equip := UiKit.primary("Equip", func() -> void: Stronghold.equip(selected, item.id, fit.slot)) if gain \
+			else UiKit.button("Equip", func() -> void: Stronghold.equip(selected, item.id, fit.slot))
+		equip.size_flags_vertical = SIZE_SHRINK_CENTER
+		if row.owner != "":
+			equip.tooltip_text = "Takes it from %s." % Stronghold.state.fighters[row.owner].name.split(" ")[0]
 		line.add_child(equip)
 	if row.owner == "":
-		var sell := UiKit.button("Sell %s" % UiKit.short(StrongholdRules.sell_price(item)), func() -> void: Stronghold.sell(item.id))
-		sell.tooltip_text = "Sell for gold."
+		var price := StrongholdRules.sell_price(item)
+		var sell := UiKit.quiet("Sell %s" % UiKit.short(price), func() -> void: _sell(item, price))
+		sell.tooltip_text = "Sell for %d gold. You can undo it in the news." % price
+		sell.size_flags_vertical = SIZE_SHRINK_CENTER
 		line.add_child(sell)
 	return card
+
+
+## Uniques ask first; everything else can be undone from the news.
+func _sell(item: Dictionary, price: int) -> void:
+	if item.get("rarity", "") == "Unique":
+		Modal.ask(self, "Sell %s?" % item.name, "Uniques are rare. You get %d gold for it." % price, "Sell",
+			func() -> void: Stronghold.sell(item.id))
+	else:
+		Stronghold.sell(item.id)
 
 
 func _badge(item: Dictionary, fit: Dictionary, owner: String) -> Label:
 	if owner != "":
 		var who: String = Stronghold.state.fighters[owner].name.split(" ")[0]
-		return UiKit.label("worn by %s" % who, 13, Tiles.TEXT_DIM)
+		return UiKit.label("worn by %s" % who, UiKit.SMALL, Tiles.TEXT_DIM)
 	if not CompanyRules.is_wearable(item):
-		return UiKit.label(NOT_WEARABLE_USE.get(ItemStats.category(item), ""), 13, Tiles.TEXT_DIM)
+		return UiKit.tip(UiKit.label(STASH_USE.get(ItemStats.category(item), ""), UiKit.SMALL, Tiles.TEXT_DIM), UiKit.TIPS.stash) as Label
 	if fit.is_empty():
-		return UiKit.label("", 13)
+		return UiKit.label("", UiKit.SMALL)
 	if fit.problem != "":
-		var l := UiKit.label(fit.problem, 13, Tiles.WARN)
-		return l
+		return UiKit.label(fit.problem, UiKit.SMALL, Tiles.WARN)
 	var change := UiKit.percent_change(fit.power_before, fit.power_after)
 	var color := Tiles.GOOD if fit.power_after > fit.power_before else (Tiles.BAD if fit.power_after < fit.power_before else Tiles.TEXT_DIM)
-	var badge := UiKit.label("%s power" % change, 14, color)
-	badge.tooltip_text = "For %s: power %d to %d" % [Stronghold.state.fighters[selected].name, fit.power_before, fit.power_after]
-	badge.mouse_filter = MOUSE_FILTER_PASS
+	var badge := UiKit.label("%s power" % change, UiKit.BODY, color)
+	UiKit.tip(badge, "For %s: power %d to %d.\n%s" % [Stronghold.state.fighters[selected].name, fit.power_before, fit.power_after, UiKit.TIPS.power])
 	return badge

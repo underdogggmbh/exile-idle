@@ -1,7 +1,8 @@
 class_name WorldMap
 extends Control
 ## The war table map: the Borderlands with every place you can raid, roads from home,
-## and your warbands walking out and back while a raid runs.
+## how hard each place looks for your company, and your warbands walking out and back.
+## Drawn on a 48 px grid and scaled to fit the space it gets.
 
 signal location_clicked(id: String)
 
@@ -9,36 +10,43 @@ const COLS := 14
 const ROWS := 13
 const CELL := Tiles.SIZE * 3
 const ROAD_COLOR := Color8(120, 82, 70)
+## Trees and grass stay in the background, so the places you can click stand out.
+const DECOR_TINT := Color(0.55, 0.55, 0.6, 0.7)
+const LABEL_SIZE := 15
 
 var selected := ""
 var _hovered := ""
 var _decorations: Array = []
 var _time := 0.0
+var _scale := 1.0
+var _offset := Vector2.ZERO
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(COLS * CELL, ROWS * CELL)
+	custom_minimum_size = Vector2(COLS, ROWS) * CELL * 0.6
 	mouse_filter = MOUSE_FILTER_STOP
+	clip_contents = true
 	_build_decorations()
 	Stronghold.changed.connect(queue_redraw)
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	if not Stronghold.state.runs.is_empty() or _hovered != "" or selected != "":
+	# Only moving warbands need a redraw every frame; everything else redraws when it changes.
+	if is_visible_in_tree() and not Stronghold.state.runs.is_empty():
 		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		var hovered := _location_at(event.position)
+		var hovered := _location_at(_to_map(event.position))
 		if hovered != _hovered:
 			_hovered = hovered
 			mouse_default_cursor_shape = CURSOR_POINTING_HAND if hovered != "" else CURSOR_ARROW
 			tooltip_text = _tooltip(hovered)
 			queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var clicked := _location_at(event.position)
+		var clicked := _location_at(_to_map(event.position))
 		if clicked != "":
 			selected = clicked
 			location_clicked.emit(clicked)
@@ -47,8 +55,12 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Tiles.BACKGROUND)
+	var full := Vector2(COLS, ROWS) * CELL
+	_scale = minf(size.x / full.x, size.y / full.y)
+	_offset = ((size - full * _scale) / 2.0).floor()
+	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
 	for deco in _decorations:
-		_tile(deco.cell, deco.tile, deco.get("tint", Color.WHITE))
+		_tile(deco.cell, deco.tile, DECOR_TINT)
 
 	var home := _center(WorldRules.HOME_CELL)
 	for location_id in WorldRules.LOCATIONS:
@@ -77,7 +89,11 @@ func _draw() -> void:
 		var bar := Rect2(rect.position + Vector2(6, CELL - 4), Vector2(CELL - 12, 4))
 		draw_rect(bar, Color(Tiles.PANEL, 0.9))
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * place.plunder, bar.size.y)), Tiles.GOLD.darkened(0.2))
-		_label(cell, "%s  T%d" % [loc.name, loc.tier], Tiles.TEXT if open else Tiles.TEXT_DIM)
+		if open:
+			var diff := Stronghold.difficulty(location_id)
+			_label(cell, loc.name, Tiles.TEXT, diff.word, UiKit.tone_color(diff.tone))
+		else:
+			_label(cell, loc.name, Tiles.TEXT_DIM, "Locked", Tiles.TEXT_DIM)
 
 	for run in Stronghold.state.runs.values():
 		_draw_warband(run, home)
@@ -99,13 +115,24 @@ func _draw_warband(run: Dictionary, home: Vector2) -> void:
 	draw_string(font, pos + Vector2(10, -10), count, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Tiles.GOLD)
 
 
-func _label(cell: Vector2i, text: String, color: Color) -> void:
+## A place name with an optional second word in its own color (how hard it looks).
+func _label(cell: Vector2i, text: String, color: Color, extra: String = "", extra_color: Color = Color.WHITE) -> void:
 	var font := get_theme_default_font()
-	var width := CELL * 4.0
-	var pos := Vector2(cell.x * CELL + CELL / 2.0 - width / 2.0, (cell.y + 1) * CELL + 14)
-	var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 13)
-	draw_rect(Rect2(pos.x + (width - text_size.x) / 2.0 - 4, pos.y - 12, text_size.x + 8, 16), Color(Tiles.PANEL, 0.85))
-	draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, width, 13, color)
+	var gap := "  " if extra != "" else ""
+	var main_width := font.get_string_size(text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
+	var extra_width := font.get_string_size(extra, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
+	var total := main_width + extra_width
+	var center_x := cell.x * CELL + CELL / 2.0
+	var base_y := (cell.y + 1) * CELL + 16.0
+	var left := center_x - total / 2.0
+	draw_rect(Rect2(left - 5, base_y - 14, total + 10, 19), Color(Tiles.PANEL, 0.88))
+	draw_string(font, Vector2(left, base_y), text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, color)
+	if extra != "":
+		draw_string(font, Vector2(left + main_width, base_y), extra, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, extra_color)
+
+
+func _to_map(point: Vector2) -> Vector2:
+	return (point - _offset) / maxf(_scale, 0.01)
 
 
 func _dashed(from: Vector2, to: Vector2, color: Color) -> void:
@@ -138,7 +165,10 @@ func _tooltip(location_id: String) -> String:
 	if location_id == "":
 		return ""
 	var loc: Dictionary = WorldRules.LOCATIONS[location_id]
-	return "%s, tier %d\n%s" % [loc.name, loc.tier, loc.text]
+	if not Stronghold.location_open(location_id):
+		return "%s, tier %d\nLocked: take %s first." % [loc.name, loc.tier, WorldRules.LOCATIONS[loc.requires].name]
+	var diff := Stronghold.difficulty(location_id)
+	return "%s, tier %d: looks %s\n%s\n\n%s" % [loc.name, loc.tier, diff.word.to_lower(), loc.text, UiKit.TIPS.difficulty]
 
 
 ## Trees and grass, thicker around the forest, kept clear of places and their labels.

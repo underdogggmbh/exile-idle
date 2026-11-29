@@ -2,8 +2,11 @@ class_name TavernScreen
 extends VBoxContainer
 ## The tavern: new faces every hour, captives from raids, and the kitchen for provisions.
 
+const CARD_WIDTH := 400.0
+
 var _cards: GridContainer
-var _header: Label
+var _beds: Label
+var _refresh_label: Label
 var _ticker := Timer.new()
 
 
@@ -12,14 +15,21 @@ func _ready() -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 16)
 	add_child(top)
-	_header = UiKit.label("", 16)
-	_header.size_flags_horizontal = SIZE_EXPAND_FILL
-	top.add_child(_header)
-	top.add_child(Tiles.icon_rect(Tiles.PROVISIONS, 22))
-	top.add_child(UiKit.label("Kitchen:", 14, Tiles.TEXT_DIM))
+	top.add_child(UiKit.label("Tavern", UiKit.TITLE))
+	_beds = UiKit.label("", UiKit.BODY)
+	_beds.size_flags_vertical = SIZE_SHRINK_CENTER
+	top.add_child(_beds)
+	_refresh_label = UiKit.label("", UiKit.BODY, Tiles.TEXT_DIM)
+	_refresh_label.size_flags_vertical = SIZE_SHRINK_CENTER
+	_refresh_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	top.add_child(_refresh_label)
+	top.add_child(UiKit.tip(Tiles.icon_rect(Tiles.PROVISIONS, 24), UiKit.TIPS.provisions))
+	top.add_child(UiKit.tip(UiKit.label("Kitchen:", UiKit.BODY, Tiles.TEXT_DIM), UiKit.TIPS.provisions))
 	for amount in [10, 50]:
-		var b := UiKit.button("Buy %d provisions, %d gold" % [amount, amount * Stronghold.PROVISION_PRICE],
+		var b := UiKit.button("%d provisions, %d gold" % [amount, amount * Stronghold.PROVISION_PRICE],
 			func() -> void: Stronghold.buy_provisions(amount))
+		b.tooltip_text = UiKit.TIPS.provisions
+		b.size_flags_vertical = SIZE_SHRINK_CENTER
 		top.add_child(b)
 
 	var scroll := ScrollContainer.new()
@@ -32,6 +42,8 @@ func _ready() -> void:
 	_cards.add_theme_constant_override("h_separation", 12)
 	_cards.add_theme_constant_override("v_separation", 12)
 	scroll.add_child(_cards)
+	# Wide screens get more cards per row.
+	scroll.resized.connect(func() -> void: _cards.columns = clampi(int(scroll.size.x / CARD_WIDTH), 1, 4))
 
 	_ticker.wait_time = 1.0
 	_ticker.autostart = true
@@ -46,21 +58,24 @@ func refresh() -> void:
 	UiKit.clear(_cards)
 	var pool: Array = Stronghold.state.tavern.pool
 	if pool.is_empty():
-		_cards.add_child(UiKit.label("Nobody is looking for work right now.", 15, Tiles.TEXT_DIM))
+		_cards.add_child(UiKit.label("Nobody is looking for work right now.", UiKit.BODY, Tiles.TEXT_DIM))
 	for i in pool.size():
 		_cards.add_child(_card(pool[i], i))
 
 
 func _tick() -> void:
-	var beds := "%d of %d beds taken" % [Stronghold.state.fighters.size(), Stronghold.BEDS]
+	var taken: int = Stronghold.state.fighters.size()
+	_beds.text = "%d of %d beds taken" % [taken, Stronghold.BEDS]
+	_beds.add_theme_color_override("font_color", Tiles.WARN if taken >= Stronghold.BEDS else Tiles.TEXT)
 	var wait: float = Stronghold.state.tavern.next_refresh - Stronghold.state.clock
-	_header.text = "Tavern    %s    new faces in %s" % [beds, UiKit.duration(wait)]
+	_refresh_label.text = "New faces in %s" % UiKit.duration(wait)
 
 
 func _card(recruit: Dictionary, index: int) -> Control:
 	var bg: Dictionary = CompanyRules.BACKGROUNDS[recruit.background]
 	var stats := FighterStats.compute(recruit, {})
-	var card := UiKit.panel(Tiles.PANEL_LIGHT if recruit.background == "captive" else Tiles.PANEL, 14)
+	var captive: bool = recruit.background == "captive"
+	var card := UiKit.panel(Tiles.PANEL_LIGHT if captive else Tiles.PANEL, 14)
 	card.size_flags_horizontal = SIZE_EXPAND_FILL
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 4)
@@ -69,37 +84,44 @@ func _card(recruit: Dictionary, index: int) -> Control:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	column.add_child(head)
-	head.add_child(Tiles.icon_rect(Tiles.PERSON, 28))
+	head.add_child(Tiles.icon_rect(Tiles.PERSON, 30))
 	var names := VBoxContainer.new()
 	names.add_theme_constant_override("separation", 0)
 	names.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(names)
-	names.add_child(UiKit.label(recruit.name, 17))
-	names.add_child(UiKit.label(bg.name, 13, Tiles.GOLD if recruit.background == "captive" else Tiles.TEXT_DIM))
+	names.add_child(UiKit.short_label(recruit.name, UiKit.LARGE))
+	names.add_child(UiKit.label("Captive, cheap to hire" if captive else bg.name, UiKit.SMALL, Tiles.GOLD if captive else Tiles.TEXT_DIM))
+	head.add_child(UiKit.tip(UiKit.label("power %s" % UiKit.short(stats.power), UiKit.SMALL, Tiles.GOLD), UiKit.TIPS.power + "\nWithout any gear."))
 
-	var blurb := UiKit.label(bg.text, 13, Tiles.TEXT_DIM)
-	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD
+	var blurb := UiKit.label(bg.text, UiKit.SMALL, Tiles.TEXT_DIM)
+	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(blurb)
 
 	var attrs: Dictionary = recruit.attributes
-	column.add_child(UiKit.label("Str %d   Dex %d   Int %d   Life %d" % [attrs.str, attrs.dex, attrs.int, stats.life], 14))
-	var traits := HBoxContainer.new()
-	traits.add_theme_constant_override("separation", 6)
+	column.add_child(UiKit.label("Str %d   Dex %d   Int %d   Life %d" % [attrs.str, attrs.dex, attrs.int, stats.life], UiKit.BODY))
+	var traits := HFlowContainer.new()
+	traits.add_theme_constant_override("h_separation", 6)
 	column.add_child(traits)
 	for trait_id in recruit.traits:
 		var t: Dictionary = CompanyRules.TRAITS[trait_id]
 		var chip := UiKit.panel(Tiles.PANEL_LIGHT, 4)
 		chip.tooltip_text = t.text
-		chip.add_child(UiKit.label(t.name, 13))
+		chip.add_child(UiKit.label(t.name, UiKit.SMALL))
 		traits.add_child(chip)
-	traits.add_child(UiKit.label("Best at %s" % {"str": "Strength", "dex": "Dexterity", "int": "Intelligence"}[recruit.focus], 13, Tiles.TEXT_DIM))
+	traits.add_child(UiKit.label("Best at %s" % {"str": "Strength", "dex": "Dexterity", "int": "Intelligence"}[recruit.focus], UiKit.SMALL, Tiles.TEXT_DIM))
 
 	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 8)
 	column.add_child(foot)
-	var wage := UiKit.label("Wage %d gold per hour" % recruit.wage, 14)
+	var wage := UiKit.tip(UiKit.label("Wage %d gold per hour" % recruit.wage, UiKit.BODY), UiKit.TIPS.wage)
 	wage.size_flags_horizontal = SIZE_EXPAND_FILL
 	foot.add_child(wage)
-	var hire := UiKit.button("Hire, %d gold" % recruit.fee, func() -> void: Stronghold.hire(index))
-	hire.disabled = Stronghold.state.fighters.size() >= Stronghold.BEDS or Stronghold.state.gold < recruit.fee
+	var hire := UiKit.primary("Hire for %d gold" % recruit.fee, func() -> void: Stronghold.hire(index))
+	if Stronghold.state.fighters.size() >= Stronghold.BEDS:
+		hire.disabled = true
+		hire.tooltip_text = "All beds are taken. Dismiss someone first."
+	elif Stronghold.state.gold < recruit.fee:
+		hire.disabled = true
+		hire.tooltip_text = "Not enough gold yet. Raids bring gold."
 	foot.add_child(hire)
 	return card

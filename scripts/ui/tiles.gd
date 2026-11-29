@@ -9,8 +9,15 @@ const BACKGROUND := Color8(71, 45, 60)
 const PANEL := Color8(46, 30, 42)
 const PANEL_LIGHT := Color8(60, 40, 54)
 const TEXT := Color8(230, 219, 200)
-const TEXT_DIM := Color8(150, 132, 140)
+## At least 4.5:1 against every background, so status lines stay readable from the chair.
+const TEXT_DIM := Color8(176, 158, 166)
 const GOLD := Color8(255, 205, 80)
+const BUTTON := Color8(92, 62, 82)
+const BUTTON_HOVER := Color8(112, 78, 100)
+const BUTTON_SELECTED := Color8(40, 26, 36)
+## The one main action on a screen (Send, Equip, Hire). Text on it stays above 4.5:1.
+const PRIMARY := Color8(40, 110, 56)
+const PRIMARY_HOVER := Color8(50, 128, 68)
 
 const TREES := [Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(5, 1), Vector2i(3, 2), Vector2i(4, 2)]
 const GRASS := [Vector2i(5, 0), Vector2i(6, 0), Vector2i(7, 0), Vector2i(0, 2)]
