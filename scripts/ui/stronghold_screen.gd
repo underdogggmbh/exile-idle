@@ -506,7 +506,7 @@ func _raid_card() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	column.add_child(head)
-	head.add_child(Tiles.icon_rect(StrongholdMap.WARNING if verdict[2] != "whole" else Tiles.SHIELD, 28))
+	head.add_child(UiKit.shield(float(incoming.hold), 28))
 	var title := UiKit.short_label(place.name, UiKit.LARGE, tone_color if verdict[2] != "whole" else Tiles.TEXT)
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(title)
@@ -664,7 +664,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 			if not skill.is_empty() and skill.name == gem.name:
 				trial.level = maxi(int(gem.level), int(skill.level))
 			var problem := SkillRules.problem(trial, weapon[0], weapon[1])
-			var teach := UiKit.button("Teach %s%s" % [first, _power_words(f, trial) if problem == "" else ""],
+			var teach := _lib_button("Teach %s" % first, f, trial if problem == "" else {},
 				func() -> void: _replace_skill(f, gem.name, func() -> void: Stronghold.learn_skill(f.id, item.id)))
 			teach.tooltip_text = SkillRules.describe(trial)
 			teach.disabled = problem != ""
@@ -677,7 +677,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				var problem := Stronghold.level_problem(f, gem)
 				var trial: Dictionary = skill.duplicate(true)
 				trial.level = clampi(maxi(int(skill.level) + 1, int(gem.level)), 1, SkillRules.MAX_LEVEL)
-				var up := UiKit.button("Level %s to %d%s" % [skill.name, trial.level, _power_words(f, trial) if problem == "" else ""],
+				var up := _lib_button("Level %s to %d" % [skill.name, trial.level], f, trial if problem == "" else {},
 					func() -> void: Stronghold.level_skill(f.id, item.id))
 				up.disabled = problem != ""
 				up.tooltip_text = "Uses the gem."
@@ -696,9 +696,8 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				for skill_name in choices:
 					var trial := {"name": skill_name, "tags": SkillRules.SKILL_BOOK[skill_name], "level": gem.level,
 						"supports": skill.get("supports", [])}
-					var pick := UiKit.button(skill_name + _power_words(f, trial, true), func() -> void: _replace_skill(f, skill_name,
+					var pick := _lib_button(skill_name, f, trial, func() -> void: _replace_skill(f, skill_name,
 						func() -> void: Stronghold.cut_gem(f.id, item.id, skill_name)))
-					pick.add_theme_font_size_override("font_size", UiKit.SMALL)
 					pick.tooltip_text = "Level %d. %s" % [gem.level, SkillRules.describe(trial)]
 					buttons.add_child(pick)
 		"support", "uncut_support":
@@ -714,7 +713,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				var trial: Dictionary = skill.duplicate(true)
 				if not full:
 					trial.supports.append(entry)
-				var add := UiKit.button("Add to %s%s" % [skill.get("name", "a skill"), _power_words(f, trial) if not full and not useless else ""],
+				var add := _lib_button("Add to %s" % skill.get("name", "a skill"), f, trial if not full and not useless else {},
 					func() -> void: Stronghold.add_support(f.id, item.id))
 				add.disabled = full or useless
 				add.tooltip_text = SkillRules.support_text(entry)
@@ -728,9 +727,8 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 					var trial: Dictionary = skill.duplicate(true)
 					if not full:
 						trial.supports.append(entry)
-					var engrave := UiKit.button(SkillRules.SUPPORTS[effect].name + (_power_words(f, trial, true) if not full else ""),
+					var engrave := _lib_button(SkillRules.SUPPORTS[effect].name, f, trial if not full else {},
 						func() -> void: Stronghold.add_support(f.id, item.id, effect))
-					engrave.add_theme_font_size_override("font_size", UiKit.SMALL)
 					engrave.disabled = full
 					engrave.tooltip_text = SkillRules.support_text(entry)
 					buttons.add_child(engrave)
@@ -739,15 +737,18 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 	return card
 
 
-## " (+12% power)" for what this skill would do to the fighter, so no button makes someone weaker unseen.
-func _power_words(f: Dictionary, skill: Dictionary, short: bool = false) -> String:
-	var extra := Stronghold.company_stats()
-	var before: int = FighterStats.compute(f, Stronghold.state.armory, extra).power
-	var trial: Dictionary = f.duplicate(true)
-	trial.skill = skill
-	var after: int = FighterStats.compute(trial, Stronghold.state.armory, extra).power
-	var change := UiKit.percent_change(before, after)
-	return " (%s)" % change if short else " (%s power)" % change
+## A library button with what it would do to the fighter's power as a chevron and a number, so no button
+## makes someone weaker unseen. An empty skill shows no change (the button cannot be used).
+func _lib_button(text: String, f: Dictionary, skill: Dictionary, on_press: Callable) -> Button:
+	var parts: Array = [text]
+	if not skill.is_empty():
+		var extra := Stronghold.company_stats()
+		var before: int = FighterStats.compute(f, Stronghold.state.armory, extra).power
+		var trial: Dictionary = f.duplicate(true)
+		trial.skill = skill
+		var after: int = FighterStats.compute(trial, Stronghold.state.armory, extra).power
+		parts.append(UiKit.delta(before, after))
+	return UiKit.rich_button(parts, on_press)
 
 
 ## The library opens on this fighter (from a news line or a chip).
@@ -946,7 +947,7 @@ func _item_card(item: Dictionary) -> PanelContainer:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 8)
 	card.add_child(line)
-	line.add_child(Tiles.icon_rect(Tiles.item_icon(item), 28))
+	line.add_child(UiKit.item_icon(item, 28))
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 0)

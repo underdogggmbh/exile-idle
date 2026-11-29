@@ -44,6 +44,12 @@ const TIPS := {
 static var _theme: Theme
 
 
+## The Stronghold autoload. UiKit is loaded before autoloads exist (tests, the classes that autoloads use),
+## so it never names the autoload directly.
+static func hold() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root.get_node("Stronghold")
+
+
 static func label(text: String, font_size: int = BODY, color: Color = Tiles.TEXT) -> Label:
 	var l := Label.new()
 	l.text = text
@@ -98,6 +104,44 @@ static func button(text: String, on_press: Callable, variation: String = "") -> 
 		b.theme_type_variation = variation
 	b.pressed.connect(on_press)
 	return b
+
+
+## A button that holds icons and colored parts, not just text: [Tiles cell, "Hire", UiKit.delta(...)].
+## Strings become labels, Vector2i cells become icons, Controls go in as they are.
+static func rich_button(parts: Array, on_press: Callable, variation: String = "") -> Button:
+	var b := button("", on_press, variation)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var text_color: Color = {"PrimaryButton": Color.WHITE, "QuietButton": Tiles.TEXT_DIM, "DangerButton": Tiles.BAD}.get(variation, Tiles.TEXT)
+	var font_size := SMALL if variation == "QuietButton" else BODY
+	for part in parts:
+		var c: Control
+		if part is String:
+			c = label(part, font_size, text_color)
+		elif part is Vector2i:
+			c = Tiles.icon_rect(part, 18)
+		else:
+			c = part
+		c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_ignore_mouse(c)
+		row.add_child(c)
+	b.add_child(row)
+	row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fit := func() -> void: b.custom_minimum_size = row.get_combined_minimum_size() + Vector2(24, 10)
+	row.minimum_size_changed.connect(fit)
+	fit.call()
+	# Labels do not follow the button's disabled look, so the whole row dims instead.
+	b.draw.connect(func() -> void: row.modulate.a = 0.45 if b.disabled else 1.0)
+	return b
+
+
+static func _ignore_mouse(c: Control) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for child in c.get_children():
+		if child is Control:
+			_ignore_mouse(child)
 
 
 static func primary(text: String, on_press: Callable) -> Button:
@@ -170,15 +214,17 @@ static func chip(text: String, tone: String, on_press: Callable) -> Button:
 	return b
 
 
-## A small round count, for the corner of a tab.
-static func badge(count: int) -> PanelContainer:
+## A small round count, for the corner of a tab or a chip. tone "bad" is red and shows "!" when
+## something bad waits there, so red is never the only sign.
+static func badge(count: int, tone: String = "gold") -> PanelContainer:
 	var p := PanelContainer.new()
-	var style := box(Tiles.GOLD, 9, 0)
+	var bad := tone == "bad"
+	var style := box(Tiles.BAD if bad else Tiles.GOLD, 9, 0)
 	style.content_margin_left = 6
 	style.content_margin_right = 6
 	p.add_theme_stylebox_override("panel", style)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var l := label(str(count), SMALL, Tiles.PANEL)
+	var l := label("!" if bad else str(count), SMALL, Color.WHITE if bad else Tiles.PANEL)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	p.add_child(l)
 	return p
@@ -195,6 +241,284 @@ static func dot(color: Color, size: float = 10.0) -> Control:
 	holder.add_child(rect)
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return holder
+
+
+# --- The visual language (docs/SHOW_DONT_TELL.md) ----------------------------------
+# One shape per meaning, used on every screen. Words go into the tooltips.
+
+const ATTRIBUTE_COLORS := {"str": Color8(220, 90, 80), "dex": Color8(110, 200, 110), "int": Color8(110, 150, 240)}
+const ATTRIBUTE_NAMES := {"str": "Strength", "dex": "Dexterity", "int": "Intelligence"}
+## Difficulty words as 0 to 3 skulls. Easy shows none.
+const DANGER_SKULLS := {"Easy": 0, "Fair": 1, "Risky": 2, "Deadly": 3}
+
+
+## An icon with its meaning on hover. Every icon that carries meaning gets a tip.
+static func icon(cell: Vector2i, pixels: int = 20, tip_text: String = "", tint: Color = Color.WHITE) -> TextureRect:
+	var r := Tiles.icon_rect(cell, pixels, tint)
+	r.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if tip_text != "":
+		tip(r, tip_text)
+	else:
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+## An icon and a short text side by side, the basic unit of the visual language ("[coin] 140").
+static func icon_text(cell: Vector2i, text: String, color: Color = Tiles.TEXT, pixels: int = 18, font_size: int = BODY,
+		tip_text: String = "", tint: Color = Color.WHITE) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.add_child(icon(cell, pixels, "", tint))
+	var l := label(text, font_size, color)
+	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(l)
+	if tip_text != "":
+		tip(row, tip_text)
+	return row
+
+
+## A status pill: icon + a few characters. fill >= 0 adds a bar along the bottom (on its way).
+## outlined marks something bad, so red never carries the meaning alone.
+static func pill(cell: Vector2i, text: String, tone: String, on_press: Callable, fill: float = -1.0, outlined: bool = false,
+		tint: Color = Color.WHITE) -> Pill:
+	var p := Pill.new()
+	p.text = text
+	p.icon = Tiles.texture(cell)
+	p.focus_mode = Control.FOCUS_NONE
+	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	p.pressed.connect(on_press)
+	var color := tone_color(tone)
+	var normal := box(Color(color, 0.14), 12, 0)
+	normal.content_margin_left = 8
+	normal.content_margin_right = 10
+	normal.content_margin_top = 3
+	normal.content_margin_bottom = 7 if fill >= 0.0 else 3
+	if outlined:
+		normal.border_color = color
+		normal.set_border_width_all(2)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(color, 0.3)
+	for state_name in ["normal", "pressed", "hover_pressed", "focus"]:
+		p.add_theme_stylebox_override(state_name, normal)
+	p.add_theme_stylebox_override("hover", hover)
+	for key in ["font_color", "font_pressed_color", "font_hover_pressed_color"]:
+		p.add_theme_color_override(key, color)
+	p.add_theme_color_override("font_hover_color", Color.WHITE)
+	for key in ["icon_normal_color", "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color"]:
+		p.add_theme_color_override(key, tint)
+	p.add_theme_font_size_override("font_size", SMALL)
+	p.add_theme_constant_override("icon_max_width", 18)
+	p.add_theme_constant_override("h_separation", 5)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.fill = fill
+	return p
+
+
+## Better or worse: a chevron and a number, green up or red down; a dim "=" when nothing changes.
+## Percent by default; absolute shows the plain difference ("12"). what names the value for the tooltip.
+static func delta(before: float, after: float, absolute: bool = false, font_size: int = SMALL, what: String = "Power") -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 1)
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
+	var diff := after - before
+	var shown := diff if absolute or before <= 0.0 else diff / before * 100.0
+	var px := maxi(14, font_size)
+	if absf(shown) < 0.5:
+		row.add_child(label("=", font_size, Tiles.TEXT_DIM))
+	else:
+		var up := shown > 0.0
+		row.add_child(icon(Tiles.BETTER if up else Tiles.WORSE, px, "", Tiles.GOOD if up else Tiles.BAD))
+		var text := short(absf(shown)) if absolute else ("%d%%" % roundi(absf(shown)) if before > 0.0 else "new")
+		var l := label(text, font_size, Tiles.GOOD if up else Tiles.BAD)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(l)
+	row.tooltip_text = "%s: %s > %s" % [what, short(before, 1), short(after, 1)]
+	return row
+
+
+## Pips: filled = done or reached, hollow = left, half = in progress.
+static func pips(filled: int, total: int, color: Color = Tiles.GOLD, half: int = -1, pip: float = 10.0) -> Glyph:
+	return Glyph.make("pips", Vector2(Glyph.pips_width(total, pip), pip + 2.0),
+		{"filled": filled, "total": total, "color": color, "half": half, "pip": pip})
+
+
+## A thin bar: how full, or how far along.
+static func bar(fill: float, color: Color = Tiles.GOLD, width: float = 40.0, height: float = 3.0, tick: bool = false) -> Glyph:
+	return Glyph.make("bar", Vector2(width, height), {"fill": fill, "color": color, "tick": tick})
+
+
+## A ring that fills clockwise: time running, as on the maps.
+static func ring(fill: float, pixels: int = 24, color: Color = Tiles.GOLD) -> Glyph:
+	return Glyph.make("ring", Vector2(pixels, pixels), {"fill": fill, "color": color})
+
+
+## The walls against raiders with this hold chance: whole, cracked or split.
+static func shield(hold: float, pixels: int = 24) -> Glyph:
+	var verdict := RaidRules.verdict(hold)
+	var g := Glyph.make("shield", Vector2(pixels, pixels), {"state": verdict[2]})
+	g.tooltip_text = "The walls: %s (they hold in %d%% of fights)" % [str(verdict[0]).to_lower(), roundi(hold * 100.0)]
+	g.mouse_filter = Control.MOUSE_FILTER_PASS
+	return g
+
+
+## A gem drawn in its attribute color. Takes a gem item or a learned skill ({name, tags, level}).
+static func gem(gem_item: Dictionary, pixels: int = 28, broken: bool = false) -> Glyph:
+	var info := SkillRules.gem_info(gem_item) if gem_item.has("item_class") else gem_item
+	var g := Glyph.make("gem", Vector2(pixels, pixels), {"color": SkillRules.gem_color(gem_item),
+		"level": int(info.get("level", 0)), "small": str(info.get("kind", "")).contains("support"), "broken": broken})
+	return g
+
+
+## An item's icon: gems are drawn, everything else comes from the sheet.
+static func item_icon(item: Dictionary, pixels: int = 28) -> Control:
+	if not SkillRules.gem_info(item).is_empty():
+		return gem(item, pixels)
+	var r := Tiles.icon_rect(Tiles.item_icon(item), pixels)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return r
+
+
+## Power: a gold number in a gold frame. The word "power" lives in the tooltip.
+static func power(value: float, font_size: int = BODY) -> PanelContainer:
+	var p := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(Tiles.GOLD, 0.08)
+	style.border_color = Tiles.GOLD
+	style.set_border_width_all(2 if font_size >= LARGE else 1)
+	style.set_corner_radius_all(5)
+	style.content_margin_left = 7
+	style.content_margin_right = 7
+	style.content_margin_top = 0
+	style.content_margin_bottom = 0
+	p.add_theme_stylebox_override("panel", style)
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.size_flags_horizontal = Control.SIZE_SHRINK_END
+	var l := label(short(value), font_size, Tiles.GOLD)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	tip(p, TIPS.power)
+	return p
+
+
+## An attribute as a chip: "Str 24" with a red, green or blue stripe (never the text color, so it does not
+## clash with good and bad). trained = gold frame and an up chevron. missing = a requirement not met.
+static func attribute_chip(key: String, value: int, trained: bool = false, missing: bool = false,
+		on_press: Callable = Callable()) -> Button:
+	var b := Button.new()
+	b.text = "%s %d" % [key.capitalize(), value]
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", SMALL)
+	var style := box(Color(Tiles.BAD, 0.2) if missing else Tiles.PANEL_LIGHT, 4, 0)
+	style.content_margin_left = 7
+	style.content_margin_right = 7
+	style.content_margin_top = 2
+	style.content_margin_bottom = 4
+	style.border_color = ATTRIBUTE_COLORS[key]
+	style.border_width_bottom = 3
+	if trained:
+		style.border_width_left = 1
+		style.border_width_right = 1
+		style.border_width_top = 1
+		style.border_color = Tiles.GOLD
+		b.icon = Tiles.texture(Tiles.BETTER)
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		b.add_theme_constant_override("icon_max_width", 12)
+		for k in ["icon_normal_color", "icon_hover_color", "icon_pressed_color"]:
+			b.add_theme_color_override(k, Tiles.GOLD)
+	var hover := style.duplicate() as StyleBoxFlat
+	hover.bg_color = Tiles.BUTTON_HOVER
+	for state_name in ["normal", "pressed", "hover_pressed", "focus", "disabled"]:
+		b.add_theme_stylebox_override(state_name, style)
+	b.add_theme_stylebox_override("hover", hover if on_press.is_valid() else style)
+	for k in ["font_color", "font_hover_color", "font_pressed_color", "font_disabled_color"]:
+		b.add_theme_color_override(k, Tiles.BAD if missing else Tiles.TEXT)
+	if on_press.is_valid():
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		b.pressed.connect(on_press)
+	b.tooltip_text = ATTRIBUTE_NAMES[key] + (": not enough" if missing else "")
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return b
+
+
+## How dangerous a place looks: 0 to 3 skulls, toned. Easy shows nothing. The word is in the tooltip.
+static func danger_skulls(word: String, pixels: int = 18) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	var tones := {"Fair": Tiles.TEXT, "Risky": Tiles.WARN, "Deadly": Tiles.BAD}
+	for i in int(DANGER_SKULLS.get(word, 0)):
+		row.add_child(icon(Tiles.DANGER, pixels, "", tones.get(word, Tiles.TEXT)))
+	tip(row, "%s. %s" % [word, TIPS.difficulty])
+	return row
+
+
+## A cost: the resource icon and the amount, red with a have/need bar under it when you are short.
+static func cost_chip(key: String, need: int) -> VBoxContainer:
+	var state: Dictionary = hold().state
+	var have := float(state.gold) if key == "gold" else float(state.resources.get(key, 0))
+	var enough := have >= need
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 1)
+	col.add_child(icon_text(Tiles.RESOURCE_ICONS.get(key, Tiles.UNKNOWN), short(need), Tiles.TEXT if enough else Tiles.BAD, 18, BODY))
+	if not enough:
+		var b := bar(have / maxf(need, 1.0), Tiles.BAD, 30.0, 3.0)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		col.add_child(b)
+	tip(col, "%s: %s needed, you have %s." % [key.capitalize(), short(need), short(have)] if not enough else "%s %s" % [short(need), key])
+	return col
+
+
+## A whole price as cost chips: {"gold": 300, "timber": 80}.
+static func cost_row(price: Dictionary) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	for key in price:
+		if int(price[key]) > 0:
+			row.add_child(cost_chip(key, int(price[key])))
+	return row
+
+
+## A fighter's face with the level and the badge that matters now (perk, away, wounded, in bed).
+## tip_text is what the face says on hover (screens pass the status line).
+static func portrait(f: Dictionary, pixels: int = 40, recruit: bool = false, tip_text: String = "") -> Portrait:
+	return Portrait.new().setup(f, pixels, recruit, tip_text)
+
+
+## Portrait and first name, for warbands, reports and raids.
+static func token(f: Dictionary, pixels: int = 40) -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.add_child(portrait(f, pixels))
+	var l := label(str(f.get("name", "")).split(" ")[0], SMALL)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(l)
+	return col
+
+
+## A dashed slot where something will appear. content (optional) sits inside.
+static func ghost(min_size: Vector2, content: Control = null, color: Color = Tiles.GOLD) -> PanelContainer:
+	var p := PanelContainer.new()
+	var empty := StyleBoxEmpty.new()
+	empty.set_content_margin_all(8)
+	p.add_theme_stylebox_override("panel", empty)
+	p.custom_minimum_size = min_size
+	p.add_child(Glyph.make("ghost", Vector2.ZERO, {"color": Color(color, 0.8)}))
+	if content != null:
+		p.add_child(content)
+	return p
+
+
+## What a choice gives and gets, for modals: [[cell, text], ...] -> [[cell, text], ...].
+static func trade_row(give: Array, get_back: Array) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	for part in give:
+		row.add_child(icon_text(part[0], part[1], Tiles.TEXT, 24, LARGE))
+	var arrow := label(">", LARGE, Tiles.TEXT_DIM)
+	row.add_child(arrow)
+	for part in get_back:
+		row.add_child(icon_text(part[0], part[1], Tiles.GOOD if str(part[1]).begins_with("+") else Tiles.TEXT, 24, LARGE))
+	return row
 
 
 static func clear(node: Node) -> void:

@@ -4,10 +4,16 @@ extends SceneTree
 ## then the stronghold, the forge, market and trophy hall, the second region and an expedition,
 ## the library, a raid on its way and the report after it.
 ## Needs a display: xvfb-run godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
+## Every shot is also measured: nothing may reach past the 1280 px the game is laid out in, and the words
+## visible at rest are counted (docs/SHOW_DONT_TELL.md). With --check it runs headless, saves no pictures,
+## and the exit code is the number of shots where something sticks out (tests/run_all.sh runs it).
+## Headless, the window is 1024x600, which the stretch settings lay out as 1280x750: the width is the real one.
 ## Never saves the game, so a real save file is left alone.
 
 var _frame := 0
 var _out := "user://"
+var _check := false
+var _layout: Array = []
 var _hold: Node
 var _bridge: Node
 var _settings: Node
@@ -22,6 +28,8 @@ func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--out="):
 			_out = arg.trim_prefix("--out=")
+		if arg == "--check":
+			_check = true
 	_hold = root.get_node("Stronghold")
 	_bridge = root.get_node("ItemBridge")
 	_settings = root.get_node("Settings")
@@ -206,6 +214,7 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "War Table", "reports": true})
 		490:
 			_shot("22_raid_report.png")
+			_report_layout()
 			return true
 	return false
 
@@ -225,6 +234,82 @@ func _item(item_name: String) -> String:
 
 
 func _shot(file: String) -> void:
+	_measure(file)
+	if _check:
+		return
 	var path := _out.path_join(file)
 	root.get_texture().get_image().save_png(path)
 	print("saved ", path)
+
+
+## What sticks out past the screen, and how many words are visible, for one shot.
+func _measure(file: String) -> void:
+	var screen := root.get_visible_rect()
+	var worst := {"right": screen.end.x, "path": ""}
+	var words := 0
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is CanvasItem and not node.is_visible_in_tree():
+			continue
+		if node is Control:
+			var c: Control = node
+			var rect := c.get_global_rect()
+			if c is ScrollContainer:
+				# What scrolls may extend past its box; only the box itself must fit.
+				if rect.end.x > worst.right + 0.5:
+					worst = {"right": rect.end.x, "path": str(c.get_path())}
+				words += _words_inside(c, rect)
+				continue
+			if rect.size.x > 0.0 and rect.end.x > worst.right + 0.5 and not c.clip_contents:
+				worst = {"right": rect.end.x, "path": str(c.get_path())}
+			if rect.intersects(screen):
+				words += _words_of(c)
+		for child in node.get_children():
+			stack.append(child)
+	var over := float(worst.right) - screen.end.x
+	_layout.append({"file": file, "words": words, "over": over, "path": worst.path})
+
+
+func _words_inside(scroll: ScrollContainer, box: Rect2) -> int:
+	var count := 0
+	var stack: Array = scroll.get_children()
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		if node is CanvasItem and not node.is_visible_in_tree():
+			continue
+		if node is Control and node.get_global_rect().intersects(box):
+			count += _words_of(node)
+		for child in node.get_children():
+			stack.append(child)
+	return count
+
+
+## Words a player reads in this control's own text (numbers do not count).
+static func _words_of(c: Control) -> int:
+	var text := ""
+	if c is Label:
+		text = c.text
+	elif c is Button:
+		text = c.text
+	elif c is RichTextLabel:
+		text = c.get_parsed_text()
+	var count := 0
+	for word in text.split(" ", false):
+		if RegEx.create_from_string("[A-Za-z]").search(word) != null:
+			count += 1
+	return count
+
+
+func _report_layout() -> void:
+	var bad := 0
+	print("\nLayout at %s: words at rest, and anything past the right edge" % str(root.get_visible_rect().size))
+	for entry in _layout:
+		var note := ""
+		if float(entry.over) > 0.5:
+			bad += 1
+			note = "   PAST THE EDGE by %d px: %s" % [ceili(entry.over), entry.path]
+		print("  %-26s %4d words%s" % [entry.file, entry.words, note])
+	if _check:
+		print("LAYOUT %s: %d shots stick out" % ["FAIL" if bad > 0 else "OK", bad])
+		quit(bad)

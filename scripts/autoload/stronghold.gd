@@ -665,6 +665,11 @@ func patients() -> Array:
 	return wounded.slice(0, int(ward.beds))
 
 
+## Whether a wounded fighter lies in an infirmary bed (and heals faster).
+func in_bed(f: Dictionary) -> bool:
+	return patients().any(func(p: Dictionary) -> bool: return p.id == f.get("id", ""))
+
+
 ## The armory flask that shortens a wound the most, as {"item", "cut"}, or {}.
 func best_medicine() -> Dictionary:
 	var best := {}

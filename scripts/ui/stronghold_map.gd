@@ -93,7 +93,8 @@ func _draw() -> void:
 			_label(cell - Vector2i(0, 1), "Walls", Tiles.TEXT, "Lv %d" % walls.level, Tiles.TEXT_DIM, -20.0)
 			_draw_build(walls, cell)
 			if not state.raid.incoming.is_empty():
-				_tile(cell, WARNING, Color.WHITE, Vector2(CELL * 1.05, CELL * 0.2), 0.6)
+				var verdict := RaidRules.verdict(float(state.raid.incoming.get("hold", 0.0)))
+				Glyph.draw_shield(self, Rect2(Vector2(cell) * CELL + Vector2(CELL * 1.05, CELL * 0.2), Vector2(CELL, CELL) * 0.6), verdict[2])
 			continue
 		var b: Dictionary = state.buildings[target]
 		_tile(cell, StrongholdRules.icon(b.kind, int(b.level)))

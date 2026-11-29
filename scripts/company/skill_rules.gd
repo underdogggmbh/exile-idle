@@ -104,6 +104,32 @@ static func gem_info(item: Dictionary) -> Dictionary:
 	return {"kind": "skill", "name": item_name, "level": clampi(maxi(level, 1), 1, MAX_LEVEL), "tags": tags, "tier": 1}
 
 
+## A gem's color, like PoE2: "str" red, "dex" green, "int" blue, "uncut" pale, "spirit" gold.
+## Takes a gem item, or a learned skill ({name, tags}). Items use their attribute requirement when they have one.
+static func gem_color(gem: Dictionary) -> String:
+	var info := gem_info(gem) if gem.has("item_class") else gem
+	match str(info.get("kind", "")):
+		"uncut_skill", "uncut_support":
+			return "uncut"
+		"uncut_spirit":
+			return "spirit"
+	if gem.has("item_class"):
+		var req := CompanyRules.requirements(gem)
+		var best := ""
+		for key in ["str", "dex", "int"]:
+			if int(req[key]) > 0 and (best == "" or int(req[key]) > int(req[best])):
+				best = key
+		if best != "":
+			return best
+	var tags: Array = info.get("tags", [])
+	if has_tag(tags, "Spell") or has_tag(tags, "Minion"):
+		return "int"
+	for tag in ["Bow", "Crossbow", "Spear", "Projectile"]:
+		if has_tag(tags, tag):
+			return "dex"
+	return "str"
+
+
 ## The tag line of a gem ("Spell, Minion, AoE, Physical"), as a list.
 static func gem_tags(item: Dictionary) -> Array:
 	var sections: PackedStringArray = str(item.get("raw", "")).split("--------")

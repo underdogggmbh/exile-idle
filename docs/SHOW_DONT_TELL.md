@@ -2,8 +2,18 @@
 
 Review 3, November 29, 2026. Six reviewers looked at the game, one per phase (Company, war table, frame,
 stronghold, forge and trade, raids and library), each with mockups. This file merges their reports into one
-visual language and one plan. **Nothing here is built yet.** Pick what to build; the IDs (F1, C3, ...) make
-that easy.
+visual language and one plan. All waves are being built before LAN co-op (cutoff for wave 5: Dec 6).
+
+## Progress
+
+- **Wave 0 done:** B2 to B10. B1, B11, B12 and B15 are fixed with the frame (wave 2), B13 and B14 with the
+  maps (wave 3), where those parts are rebuilt anyway.
+- **Wave 1 done:** icon constants in `Tiles` (the table below, portraits, orb icons), `Glyph` (shield, gem,
+  bolt, pips, bars, rings, brackets, ghost slots), `Pill`, `Portrait`, and in `UiKit`: `icon`, `icon_text`,
+  `pill`, `delta`, `pips`, `bar`, `ring`, `shield`, `gem`, `item_icon`, `power`, `attribute_chip`,
+  `danger_skulls`, `cost_chip`, `cost_row`, `portrait`, `token`, `ghost`, `trade_row`, `rich_button`,
+  `risk_button`. C1, D1 and K1 are in. The layout probe is in `tests/screenshot.gd` (`-- --check`).
+  Jewels and the Vaal orb keep sharing (34,10): jewels are rare in our loot and live in the armory, orbs in the stash.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

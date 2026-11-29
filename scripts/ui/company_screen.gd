@@ -601,7 +601,7 @@ func _armory_row(row: Dictionary) -> Control:
 	var line := HBoxContainer.new()
 	line.add_theme_constant_override("separation", 8)
 	card.add_child(line)
-	line.add_child(Tiles.icon_rect(Tiles.item_icon(item), 28))
+	line.add_child(UiKit.item_icon(item, 28))
 
 	var text := VBoxContainer.new()
 	text.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -648,7 +648,7 @@ func _sell(item: Dictionary, price: int) -> void:
 		Stronghold.sell(item.id)
 
 
-func _badge(item: Dictionary, fit: Dictionary, owner: String) -> Label:
+func _badge(item: Dictionary, fit: Dictionary, owner: String) -> Control:
 	if item.get("trophy", false):
 		return UiKit.tip(UiKit.label("On display in the trophy hall", UiKit.SMALL, Tiles.GOLD),
 			"Take it down in the trophy hall to wear or sell it.\n" + UiKit.TIPS.trophy) as Label
@@ -661,9 +661,8 @@ func _badge(item: Dictionary, fit: Dictionary, owner: String) -> Label:
 		return UiKit.label("", UiKit.SMALL)
 	if fit.problem != "":
 		return UiKit.label(fit.problem, UiKit.SMALL, Tiles.WARN)
-	var change := UiKit.percent_change(fit.power_before, fit.power_after)
-	var color := Tiles.GOOD if fit.power_after > fit.power_before else (Tiles.BAD if fit.power_after < fit.power_before else Tiles.TEXT_DIM)
-	var badge := UiKit.label("%s power" % change, UiKit.BODY, color)
+	var badge := UiKit.delta(fit.power_before, fit.power_after, false, UiKit.BODY)
+	badge.size_flags_vertical = SIZE_SHRINK_CENTER
 	UiKit.tip(badge, "For %s: power %d to %d.\n%s" % [Stronghold.state.fighters[selected].name, fit.power_before, fit.power_after, UiKit.TIPS.power])
 	return badge
 
