@@ -1,7 +1,7 @@
 class_name WarTableScreen
 extends HBoxContainer
-## The war table: pick a place on the map, see how hard it looks, put a warband together, send it.
-## Reports of finished raids are one click away.
+## The war table: pick a region and a place on the map, see how hard it looks, put a warband together,
+## send it. Reports of finished raids are one click away, and so are waystone expeditions.
 
 const MAX_WARBAND := 6
 const OUTCOME_COLORS := {"victory": Tiles.GOOD, "retreat": Tiles.WARN, "defeat": Tiles.BAD}
@@ -13,22 +13,41 @@ var _chosen := {} ## fighter id -> "front" or "back"
 ## False until the player changes the pick. Until then the pick follows who is ready and their roles.
 var _manual := false
 var _open_report := 0
+var _waystone := ""
 
 var _map: WorldMap
 var _place_tab: Button
 var _reports_tab: Button
+var _expeditions_tab: Button
+var _region_buttons := {}
 var _body: VBoxContainer
 var _scout_label: Label
 
 
 func _ready() -> void:
 	add_theme_constant_override("separation", 12)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.15
+	left.add_theme_constant_override("separation", 6)
+	add_child(left)
+	var regions := HBoxContainer.new()
+	regions.add_theme_constant_override("separation", 4)
+	left.add_child(regions)
+	var region_group := ButtonGroup.new()
+	for region in WorldRules.REGION_ORDER:
+		var b := UiKit.toggle(WorldRules.REGIONS[region].name, region_group, func() -> void:
+			_map.show_region(region)
+			refresh())
+		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		regions.add_child(b)
+		_region_buttons[region] = b
+	_region_buttons.borderlands.button_pressed = true
 	_map = WorldMap.new()
 	_map.selected = selected
-	_map.size_flags_horizontal = SIZE_EXPAND_FILL
-	_map.size_flags_stretch_ratio = 1.15
+	_map.size_flags_vertical = SIZE_EXPAND_FILL
 	_map.location_clicked.connect(select_location)
-	add_child(_map)
+	left.add_child(_map)
 
 	var panel := UiKit.panel(Tiles.PANEL, 14)
 	panel.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -51,6 +70,9 @@ func _ready() -> void:
 		_open_report = 0
 		refresh())
 	tabs.add_child(_reports_tab)
+	_expeditions_tab = UiKit.toggle("Expeditions", group, show_expeditions)
+	_expeditions_tab.tooltip_text = "Send a warband through a PoE2 waystone from the stash: one trip to far lands."
+	tabs.add_child(_expeditions_tab)
 	_place_tab.button_pressed = true
 
 	var scroll := ScrollContainer.new()
@@ -85,12 +107,18 @@ func show_reports() -> void:
 	refresh()
 
 
+func show_expeditions() -> void:
+	_view = "expeditions"
+	refresh()
+
+
 func select_location(location_id: String) -> void:
 	if location_id != selected:
 		_chosen.clear()
 		_manual = false
 	selected = location_id
 	_view = "place"
+	_map.show_region(WorldRules.region_of(location_id))
 	refresh()
 
 
@@ -99,12 +127,25 @@ func refresh() -> void:
 	_map.queue_redraw()
 	_place_tab.set_pressed_no_signal(_view == "place")
 	_reports_tab.set_pressed_no_signal(_view == "reports")
+	_expeditions_tab.set_pressed_no_signal(_view == "expeditions")
 	var unread: int = Stronghold.state.reports.filter(func(r: Dictionary) -> bool: return not r.read).size()
 	_reports_tab.text = "Reports (%d new)" % unread if unread > 0 else "Reports"
+	var stones := _waystones().size()
+	_expeditions_tab.text = "Expeditions (%d)" % stones if stones > 0 else "Expeditions"
+	for region in _region_buttons:
+		var b: Button = _region_buttons[region]
+		b.set_pressed_no_signal(region == _map.region)
+		var open := Stronghold.region_open(region)
+		b.text = WorldRules.REGIONS[region].name if open else "%s (locked)" % WorldRules.REGIONS[region].name
+		b.tooltip_text = WorldRules.REGIONS[region].text + ("" if open else "\n" + Stronghold.region_locked_reason(region))
 	UiKit.clear(_body)
 	_scout_label = null
 	if _view == "reports":
 		_build_reports()
+	elif _view == "expeditions":
+		_build_expeditions()
+	elif WorldRules.region_of(selected) != _map.region:
+		_build_region()
 	else:
 		_build_place()
 
@@ -146,7 +187,9 @@ func _build_place() -> void:
 	_body.add_child(text)
 
 	if not open:
-		_body.add_child(UiKit.label("Locked. Take %s first." % WorldRules.LOCATIONS[loc.requires].name, UiKit.BODY, Tiles.WARN))
+		var why := UiKit.label("Locked. " + Stronghold.locked_reason(selected), UiKit.BODY, Tiles.WARN)
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_body.add_child(why)
 		return
 
 	var loot_row := HBoxContainer.new()
@@ -162,7 +205,7 @@ func _build_place() -> void:
 
 	_body.add_child(UiKit.heading("Enemies"))
 	if place.scouted:
-		_build_enemy_info()
+		_build_enemy_info(selected)
 	elif place.scouting_until > 0.0:
 		_scout_label = UiKit.label("", UiKit.BODY, Tiles.TEXT_DIM)
 		_body.add_child(_scout_label)
@@ -180,11 +223,12 @@ func _build_place() -> void:
 		scout.size_flags_vertical = SIZE_SHRINK_CENTER
 		scout_row.add_child(scout)
 
-	_build_warband()
+	_build_warband(selected, place.scouted, "Send %%s to %s" % loc.name, func(members: Array) -> bool:
+		return Stronghold.send_run(selected, members).get("ok", false))
 
 
-func _build_enemy_info() -> void:
-	var report := WorldRules.scout_report(selected)
+func _build_enemy_info(location: Variant) -> void:
+	var report := WorldRules.scout_report(location)
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 12)
 	_body.add_child(chips)
@@ -210,7 +254,9 @@ func _build_enemy_info() -> void:
 	_body.add_child(defence)
 
 
-func _build_warband() -> void:
+## The warband picker, the odds, and the send button. send_text has a %s for "3 fighters".
+## send_call takes the members and returns true when they left.
+func _build_warband(location: Variant, scouted: bool, send_text: String, send_call: Callable) -> void:
 	_body.add_child(UiKit.heading("Warband (up to %d)" % MAX_WARBAND))
 	for fighter_id in _chosen.keys():
 		if not Stronghold.is_available(fighter_id):
@@ -232,38 +278,44 @@ func _build_warband() -> void:
 			else "Nobody is ready. Fighters come back from raids and heal over time."
 		_body.add_child(UiKit.label(hint, UiKit.BODY, Tiles.TEXT_DIM))
 		return
-	var band := Stronghold.warband(members)
+	var band := Stronghold.warband(members, location)
 	var move := 0.0
 	for m in band:
 		move += m.stats.move_speed
-	var minutes := WorldRules.run_minutes(selected, move / band.size())
-	var food := WorldRules.provisions_needed(selected, members.size())
+	var minutes := WorldRules.run_minutes(location, move / band.size())
+	var food := WorldRules.provisions_needed(location, members.size())
 	var enough_food: bool = int(Stronghold.state.resources.provisions) >= food
 
 	var info := HBoxContainer.new()
 	info.add_theme_constant_override("separation", 14)
 	_body.add_child(info)
-	if Stronghold.state.world[selected].scouted:
-		var chance := Combat.win_chance(band, WorldRules.enemy_group(selected))
+	if scouted:
+		var chance := Combat.win_chance(band, WorldRules.enemy_group(location))
 		var color := Tiles.GOOD if chance >= 0.75 else (Tiles.WARN if chance >= 0.4 else Tiles.BAD)
 		info.add_child(UiKit.label("Win chance %d%%" % roundi(chance * 100.0), UiKit.LARGE, color))
 	else:
-		var diff := Stronghold.difficulty(selected)
+		var diff := Stronghold.difficulty(location)
 		info.add_child(UiKit.tip(UiKit.label("Looks %s" % diff.word.to_lower(), UiKit.LARGE, UiKit.tone_color(diff.tone)), UiKit.TIPS.difficulty))
 	var trip := UiKit.label("Back in %s, packs %d provisions" % [UiKit.duration(minutes * 60.0), food], UiKit.BODY,
 		Tiles.TEXT if enough_food else Tiles.BAD)
 	trip.size_flags_vertical = SIZE_SHRINK_CENTER
 	UiKit.tip(trip, UiKit.TIPS.provisions + "\nYou have %d." % Stronghold.state.resources.provisions)
 	info.add_child(trip)
-	var send := UiKit.primary("Send %s to %s" % [UiKit.plural(members.size(), "fighter"), WorldRules.LOCATIONS[selected].name], func() -> void:
-		if Stronghold.send_run(selected, _members()).get("ok", false):
+	var full: bool = Stronghold.state.runs.size() >= StrongholdRules.warbands(Stronghold.state)
+	var send := UiKit.primary(send_text % UiKit.plural(members.size(), "fighter"), func() -> void:
+		if send_call.call(_members()):
 			_chosen.clear()
 			_manual = false
 			refresh())
 	send.custom_minimum_size = Vector2(0, 42)
-	send.disabled = not enough_food
+	send.disabled = not enough_food or full
 	if not enough_food:
 		send.tooltip_text = "Not enough provisions. Buy more at the tavern kitchen."
+	if full:
+		send.tooltip_text = "The war table runs %d warbands at once. Wait for one to come back, or upgrade it." % StrongholdRules.warbands(Stronghold.state)
+		var why := UiKit.label(send.tooltip_text, UiKit.SMALL, Tiles.WARN)
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_body.add_child(why)
 	_body.add_child(send)
 
 
@@ -314,7 +366,103 @@ func _members() -> Array:
 	return out
 
 
+# --- Regions and expeditions -------------------------------------------------------
+
+## Shown when the map shows another region than the selected place: what the region is, open or not.
+func _build_region() -> void:
+	var region := _map.region
+	var r: Dictionary = WorldRules.REGIONS[region]
+	_body.add_child(UiKit.label(r.name, UiKit.TITLE))
+	var text := UiKit.label(r.text, UiKit.BODY)
+	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_body.add_child(text)
+	if not Stronghold.region_open(region):
+		var why := UiKit.label(Stronghold.region_locked_reason(region), UiKit.BODY, Tiles.WARN)
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_body.add_child(why)
+		return
+	_body.add_child(UiKit.label("Pick a place on the map.", UiKit.BODY, Tiles.GOLD))
+
+
+func _waystones() -> Array:
+	return Stronghold.state.armory.values().filter(func(i: Dictionary) -> bool: return ItemStats.category(i) == "waystone")
+
+
+func _build_expeditions() -> void:
+	var stones := _waystones()
+	var intro := UiKit.label("A PoE2 waystone from the stash opens one trip to far lands. Its tier sets how hard it is, "
+		+ "and its mods change the fight and the loot. The waystone is used up.", UiKit.SMALL, Tiles.TEXT_DIM)
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_body.add_child(intro)
+	if StrongholdRules.level(Stronghold.state, "war_table") < Stronghold.EXPEDITION_WAR_TABLE:
+		_body.add_child(UiKit.label("Expeditions open with the war table at level %d." % Stronghold.EXPEDITION_WAR_TABLE, UiKit.BODY, Tiles.WARN))
+		return
+	if stones.is_empty():
+		var none := UiKit.label("No waystones yet. They drop in PoE2 maps: Ctrl+B one to bring it here.", UiKit.BODY, Tiles.TEXT_DIM)
+		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_body.add_child(none)
+		return
+	if _waystone == "" or not Stronghold.state.armory.has(_waystone):
+		_waystone = stones[0].id
+	var list := HFlowContainer.new()
+	list.add_theme_constant_override("h_separation", 6)
+	list.add_theme_constant_override("v_separation", 6)
+	_body.add_child(list)
+	var group := ButtonGroup.new()
+	for stone in stones:
+		var b := UiKit.toggle("%s (tier %d)" % [stone.name, int(stone.get("tier", 0))], group, func() -> void:
+			_waystone = stone.id
+			_chosen.clear()
+			_manual = false
+			refresh())
+		b.button_pressed = stone.id == _waystone
+		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		list.add_child(b)
+
+	var trip := WorldRules.expedition(Stronghold.state.armory[_waystone])
+	var title := HBoxContainer.new()
+	title.add_theme_constant_override("separation", 10)
+	_body.add_child(title)
+	title.add_child(Tiles.icon_rect(WorldRules.KIND_ICONS.expedition, 40))
+	var titles := VBoxContainer.new()
+	titles.add_theme_constant_override("separation", 0)
+	titles.size_flags_horizontal = SIZE_EXPAND_FILL
+	title.add_child(titles)
+	titles.add_child(UiKit.short_label(trip.name, UiKit.LARGE))
+	titles.add_child(UiKit.label("Expedition tier %d" % trip.tier, UiKit.SMALL, Tiles.TEXT_DIM))
+	var diff := Stronghold.difficulty(trip)
+	title.add_child(UiKit.label(diff.word, UiKit.LARGE, UiKit.tone_color(diff.tone)))
+
+	_body.add_child(UiKit.heading("What the waystone does"))
+	for line in trip.lines:
+		var row := VBoxContainer.new()
+		row.add_theme_constant_override("separation", 0)
+		var mod := UiKit.label(line.text, UiKit.SMALL, Tiles.TEXT_DIM)
+		mod.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(mod)
+		var none: bool = line.effect.begins_with("no effect")
+		var bad: bool = line.effect.begins_with("your") or line.effect.begins_with("enemies")
+		var effect := UiKit.label(line.effect, UiKit.BODY, Tiles.TEXT_DIM if none else (Tiles.WARN if bad else Tiles.GOOD))
+		effect.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(effect)
+		_body.add_child(row)
+
+	var loot_row := HFlowContainer.new()
+	loot_row.add_theme_constant_override("h_separation", 6)
+	_body.add_child(loot_row)
+	loot_row.add_child(UiKit.label("Loot:", UiKit.SMALL, Tiles.TEXT_DIM))
+	for key in trip.loot:
+		loot_row.add_child(UiKit.tip(Tiles.icon_rect(Tiles.RESOURCE_ICONS[key], 18), key.capitalize()))
+		loot_row.add_child(UiKit.label("~%d" % trip.loot[key], UiKit.BODY))
+	_body.add_child(UiKit.heading("Enemies"))
+	_build_enemy_info(trip)
+	var stone_id := _waystone
+	_build_warband(trip, true, "Send %s through the waystone", func(members: Array) -> bool:
+		return Stronghold.send_expedition(stone_id, members).get("ok", false))
+
+
 # --- Reports ----------------------------------------------------------------------
+
 
 func _build_reports() -> void:
 	var reports: Array = Stronghold.state.reports

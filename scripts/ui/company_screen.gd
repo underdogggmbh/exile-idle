@@ -373,7 +373,7 @@ static func status_text(f: Dictionary) -> String:
 	if f.status == "run":
 		var run: Dictionary = Stronghold.state.runs.get(f.run, {})
 		if not run.is_empty():
-			return "Raiding %s, back in %s" % [WorldRules.LOCATIONS[run.location].name, UiKit.duration(float(run.end) - Stronghold.state.clock)]
+			return "Raiding %s, back in %s" % [WorldRules.run_place(run).get("name", "far lands"), UiKit.duration(float(run.end) - Stronghold.state.clock)]
 		return "On a raid"
 	if Progression.is_wounded(f):
 		return "%s, heals in %s" % [f.wound.name, UiKit.duration(float(f.wound.until) - Stronghold.state.clock)]
@@ -621,7 +621,7 @@ func _armory_row(row: Dictionary) -> Control:
 			equip.tooltip_text = "Takes it from %s." % Stronghold.state.fighters[row.owner].name.split(" ")[0]
 		line.add_child(equip)
 	if row.owner == "":
-		var price := StrongholdRules.sell_price(item)
+		var price := StrongholdRules.sell_price(Stronghold.state, item)
 		var sell := UiKit.quiet("Sell %s" % UiKit.short(price), func() -> void: _sell(item, price))
 		sell.tooltip_text = "Sell for %d gold. You can undo it in the news." % price
 		sell.size_flags_vertical = SIZE_SHRINK_CENTER

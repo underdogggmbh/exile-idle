@@ -1,6 +1,6 @@
 class_name WorldMap
 extends Control
-## The war table map: the Borderlands with every place you can raid, roads from home,
+## The war table map of one region: every place you can raid, roads from where you enter,
 ## how hard each place looks for your company, and your warbands walking out and back.
 ## Drawn on a 48 px grid and scaled to fit the space it gets.
 
@@ -12,9 +12,17 @@ const CELL := Tiles.SIZE * 3
 const ROAD_COLOR := Color8(120, 82, 70)
 ## Trees and grass stay in the background, so the places you can click stand out.
 const DECOR_TINT := Color(0.55, 0.55, 0.6, 0.7)
+## Each region looks different: green fields, burnt land, cold mountains.
+const REGION_LOOK := {
+	"borderlands": {"tint": Color(0.55, 0.55, 0.6, 0.7), "trees": [], "forest": "wolfwood"},
+	"marches": {"tint": Color(0.85, 0.5, 0.35, 0.6), "trees": [Vector2i(6, 2), Vector2i(5, 2), Vector2i(6, 1)], "forest": "smokewood"},
+	"peaks": {"tint": Color(0.7, 0.8, 0.95, 0.65), "trees": [Vector2i(1, 1), Vector2i(5, 2), Vector2i(0, 1)], "forest": "ice_caves"},
+}
+const HOME_WORDS := {"borderlands": "Home", "marches": "Road from Redcliff", "peaks": "Road from Blackfort"}
 const LABEL_SIZE := 15
 
 var selected := ""
+var region := "borderlands"
 var _hovered := ""
 var _decorations: Array = []
 var _time := 0.0
@@ -60,17 +68,19 @@ func _draw() -> void:
 	_offset = ((size - full * _scale) / 2.0).floor()
 	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
 	for deco in _decorations:
-		_tile(deco.cell, deco.tile, DECOR_TINT)
+		_tile(deco.cell, deco.tile, REGION_LOOK[region].tint)
 
-	var home := _center(WorldRules.HOME_CELL)
-	for location_id in WorldRules.LOCATIONS:
+	var home_cell: Vector2i = WorldRules.REGIONS[region].home
+	var home := _center(home_cell)
+	var places := WorldRules.region_locations(region)
+	for location_id in places:
 		_dashed(home, _center(WorldRules.LOCATIONS[location_id].cell), ROAD_COLOR)
 
-	_tile(WorldRules.HOME_CELL, Tiles.KEEP)
-	_label(WorldRules.HOME_CELL, "Home", Tiles.GOLD)
+	_tile(home_cell, Tiles.KEEP if region == "borderlands" else Vector2i(17, 7))
+	_label(home_cell, HOME_WORDS[region], Tiles.GOLD)
 
 	var world: Dictionary = Stronghold.state.world
-	for location_id in WorldRules.LOCATIONS:
+	for location_id in places:
 		var loc: Dictionary = WorldRules.LOCATIONS[location_id]
 		var place: Dictionary = world[location_id]
 		var cell: Vector2i = loc.cell
@@ -96,7 +106,8 @@ func _draw() -> void:
 			_label(cell, loc.name, Tiles.TEXT_DIM, "Locked", Tiles.TEXT_DIM)
 
 	for run in Stronghold.state.runs.values():
-		_draw_warband(run, home)
+		if WorldRules.LOCATIONS.has(run.location) and WorldRules.region_of(run.location) == region:
+			_draw_warband(run, home)
 
 
 ## A small group marker moving along the road: out to the place, then back home.
@@ -154,7 +165,7 @@ func _center(cell: Vector2i) -> Vector2:
 
 
 func _location_at(point: Vector2) -> String:
-	for location_id in WorldRules.LOCATIONS:
+	for location_id in WorldRules.region_locations(region):
 		var rect := Rect2(Vector2(WorldRules.LOCATIONS[location_id].cell) * CELL, Vector2(CELL, CELL)).grow(8)
 		if rect.has_point(point):
 			return location_id
@@ -166,22 +177,36 @@ func _tooltip(location_id: String) -> String:
 		return ""
 	var loc: Dictionary = WorldRules.LOCATIONS[location_id]
 	if not Stronghold.location_open(location_id):
-		return "%s, tier %d\nLocked: take %s first." % [loc.name, loc.tier, WorldRules.LOCATIONS[loc.requires].name]
+		return "%s, tier %d\nLocked. %s" % [loc.name, loc.tier, Stronghold.locked_reason(location_id)]
 	var diff := Stronghold.difficulty(location_id)
 	return "%s, tier %d: looks %s\n%s\n\n%s" % [loc.name, loc.tier, diff.word.to_lower(), loc.text, UiKit.TIPS.difficulty]
 
 
-## Trees and grass, thicker around the forest, kept clear of places and their labels.
+## Shows another region's map.
+func show_region(region_id: String) -> void:
+	if region_id == region:
+		return
+	region = region_id
+	_build_decorations()
+	queue_redraw()
+
+
+## Trees and grass (or dead trees, or snowy pines), thicker around the region's forest,
+## kept clear of places and their labels.
 func _build_decorations() -> void:
+	_decorations.clear()
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var blocked := {WorldRules.HOME_CELL: true, WorldRules.HOME_CELL + Vector2i(0, 1): true}
-	for loc in WorldRules.LOCATIONS.values():
+	rng.seed = 11 + WorldRules.REGION_ORDER.find(region)
+	var home_cell: Vector2i = WorldRules.REGIONS[region].home
+	var trees: Array = REGION_LOOK[region].trees if not REGION_LOOK[region].trees.is_empty() else Tiles.TREES
+	var blocked := {home_cell: true, home_cell + Vector2i(0, 1): true}
+	for location_id in WorldRules.region_locations(region):
+		var loc: Dictionary = WorldRules.LOCATIONS[location_id]
 		for dx in range(-1, 2):
 			blocked[loc.cell + Vector2i(dx, 1)] = true
 		blocked[loc.cell] = true
 		blocked[loc.cell + Vector2i(0, -1)] = true
-	var forest: Vector2i = WorldRules.LOCATIONS.wolfwood.cell
+	var forest: Vector2i = WorldRules.LOCATIONS[REGION_LOOK[region].forest].cell
 	for y in ROWS:
 		for x in COLS:
 			var cell := Vector2i(x, y)
@@ -190,6 +215,6 @@ func _build_decorations() -> void:
 			var near_forest := cell.distance_to(forest) < 2.6
 			var roll := rng.randf()
 			if (near_forest and roll < 0.75) or roll < 0.08:
-				_decorations.append({"cell": cell, "tile": Tiles.TREES[rng.randi() % Tiles.TREES.size()]})
+				_decorations.append({"cell": cell, "tile": trees[rng.randi() % trees.size()]})
 			elif roll < 0.18:
 				_decorations.append({"cell": cell, "tile": Tiles.GRASS[rng.randi() % Tiles.GRASS.size()]})

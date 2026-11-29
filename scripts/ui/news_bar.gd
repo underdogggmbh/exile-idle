@@ -92,7 +92,7 @@ static func action_possible(action: Dictionary) -> bool:
 static func run_action(action: Dictionary, bar: NewsBar) -> void:
 	var result := Stronghold.apply(action)
 	if result.get("ok", false) and action.type == "send_run":
-		bar.show_message("Warband sent to %s again." % WorldRules.LOCATIONS[action.location].name, "good")
+		bar.show_message("Warband sent to %s again." % WorldRules.place(action.location).get("name", "the same place"), "good")
 
 
 func _refresh() -> void:

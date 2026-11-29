@@ -118,8 +118,11 @@ func _build_runs() -> void:
 		var what := ""
 		if timer.kind == "run":
 			var run: Dictionary = Stronghold.state.runs[timer.id]
-			what = WorldRules.LOCATIONS[run.location].name
-			chip = UiKit.chip("", "gold", func() -> void: navigate.emit({"tab": "War Table", "location": run.location}))
+			what = WorldRules.run_place(run).get("name", "far lands")
+			var link := {"tab": "War Table", "location": run.location}
+			if not WorldRules.LOCATIONS.has(run.location):
+				link = {"tab": "War Table", "expeditions": true}
+			chip = UiKit.chip("", "gold", func() -> void: navigate.emit(link))
 			chip.icon = Tiles.texture(Tiles.PERSON)
 			chip.tooltip_text = "%d fighters raiding %s." % [run.members.size(), what]
 		else:
