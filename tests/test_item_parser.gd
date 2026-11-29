@@ -1,11 +1,8 @@
-extends SceneTree
+extends "res://tests/test_base.gd"
 ## Run: godot --headless --path . -s res://tests/test_item_parser.gd
 ## Prints every parsed sample item and exits with the number of failed checks.
 
-var failures := 0
-
-
-func _init() -> void:
+func _run() -> bool:
 	var advanced := _load("res://tests/fixtures/items_advanced.txt")
 	var normal := _load("res://tests/fixtures/items_normal.txt")
 	check("advanced sample count", advanced.size(), 13)
@@ -92,8 +89,7 @@ func _init() -> void:
 
 	check("not an item", PoeItemParser.parse("hello world"), {})
 
-	print("\n%s: %d failed checks" % ["FAIL" if failures else "OK", failures])
-	quit(failures)
+	return true
 
 
 func _load(path: String) -> Array:
@@ -101,9 +97,3 @@ func _load(path: String) -> Array:
 	for text in PoeItemParser.split_items(FileAccess.get_file_as_string(path)):
 		items.append(PoeItemParser.parse(text))
 	return items
-
-
-func check(label: String, got: Variant, expected: Variant) -> void:
-	if got != expected:
-		failures += 1
-		print("  FAIL %s: got %s, expected %s" % [label, got, expected])

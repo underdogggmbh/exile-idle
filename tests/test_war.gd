@@ -1,12 +1,9 @@
-extends SceneTree
+extends "res://tests/test_base.gd"
 ## Run: godot --headless --path . -s res://tests/test_war.gd
 ## Fights, raids, wounds, levels, the tavern, wages and save upgrades. Also prints a balance table:
 ## win chance per location for a fresh company and for one geared with the sample items.
 
-var failures := 0
-
-
-func _init() -> void:
+func _run() -> bool:
 	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
 	hold._rng.seed = 42
 	hold.state = hold.new_state()
@@ -133,8 +130,7 @@ func _init() -> void:
 	check("raids finish while the game is closed", hold.state.runs.size(), 0)
 
 	hold.free()
-	print("\n%s: %d failed checks" % ["FAIL" if failures else "OK", failures])
-	quit(failures)
+	return true
 
 
 ## Fixed attributes so the test does not depend on random rolls.
@@ -188,10 +184,3 @@ func _print_table(hold: Node, members: Array) -> void:
 	for location_id in WorldRules.LOCATIONS:
 		var loc: Dictionary = WorldRules.LOCATIONS[location_id]
 		print("  tier %d %-18s %3d%%" % [loc.tier, loc.name, roundi(Combat.win_chance(band, WorldRules.enemy_group(location_id), 20) * 100.0)])
-
-
-func check(label: String, got: Variant, expected: Variant) -> void:
-	var same: bool = is_equal_approx(got, expected) if got is float or expected is float else got == expected
-	if not same:
-		failures += 1
-		print("  FAIL %s: got %s, expected %s" % [label, got, expected])

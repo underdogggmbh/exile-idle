@@ -9,13 +9,23 @@ extends Node
 signal changed
 signal item_arrived(event: Dictionary)
 signal run_finished(report: Dictionary)
+## Something happened that the player should hear about. Kept in state.news, so nothing is missed.
+signal news_added(entry: Dictionary)
+## A short message for the player right now, like why a button did nothing. Not kept.
 signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
-const SAVE_VERSION := 3
+const BACKUP_PATH := "user://stronghold.bak.json"
+const SAVE_VERSION := 4
 const AUTOSAVE_SECONDS := 20.0
+const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
 const MAX_REPORTS := 20
+const MAX_NEWS := 40
+## Recently sold items can be bought back for what they sold for.
+const MAX_SOLD := 5
+## Win chance bands for the map. Below the last one a place is "Deadly".
+const DIFFICULTY := [[0.85, "Easy"], [0.55, "Fair"], [0.2, "Risky"]]
 ## The same copied text within this many seconds counts as a double press.
 const DOUBLE_PRESS_SECONDS := 15.0
 const STARTING_GOLD := 100.0
@@ -38,9 +48,15 @@ var local_player := "Exile"
 ## Speeds up game time for testing (F8 in the game). Not saved.
 var time_scale := 1.0
 
+## True while time the game was closed is replayed. Sounds stay quiet then.
+var catching_up := false
+## What happened while the game was closed: {"seconds", "capped", "gold", "first_news"}. Empty if nothing.
+var away_report := {}
+
 var _save_timer := 0.0
 var _last_texts := {}
 var _rng := RandomNumberGenerator.new()
+var _difficulty_cache := {}
 
 
 func _ready() -> void:
@@ -113,6 +129,16 @@ func buy_provisions(amount: int) -> Dictionary:
 	return apply({"type": "buy_provisions", "amount": amount})
 
 
+## Buys a recently sold item back for what it sold for.
+func buy_back(item_id: String) -> Dictionary:
+	return apply({"type": "buy_back", "item": item_id})
+
+
+## Puts on every armory item that makes this fighter stronger, best first.
+func equip_best(fighter_id: String) -> Dictionary:
+	return apply({"type": "equip_best", "fighter": fighter_id})
+
+
 func mark_reports_read() -> void:
 	var any := false
 	for report in state.reports:
@@ -120,12 +146,12 @@ func mark_reports_read() -> void:
 			report.read = true
 			any = true
 	if any:
+		state.stats.reports_read += 1
 		changed.emit()
 
 
 ## The only place where the game state changes. Returns what happened, or {"ok": false}.
 func apply(action: Dictionary) -> Dictionary:
-	var stage_before := StrongholdRules.stage_index(state)
 	var result: Dictionary
 	match action.get("type", ""):
 		"add_item":
@@ -152,12 +178,13 @@ func apply(action: Dictionary) -> Dictionary:
 			result = _send_run(action.location, action.members)
 		"buy_provisions":
 			result = _buy_provisions(int(action.amount))
+		"buy_back":
+			result = _buy_back(str(action.item))
+		"equip_best":
+			result = _equip_best(action.fighter)
 		_:
 			result = {"ok": false}
 	if result.get("ok", false):
-		var stage_after := StrongholdRules.stage_index(state)
-		if stage_after > stage_before:
-			notice.emit("Your camp grew into a %s!" % StrongholdRules.STAGES[stage_after].name)
 		changed.emit()
 	elif result.has("reason") and result.reason != "double press":
 		notice.emit(result.reason)
@@ -182,10 +209,11 @@ func advance(seconds: float) -> void:
 		if f.status == "idle" and not Progression.is_wounded(f):
 			var levels := Progression.add_xp(f, Progression.DRILL_XP_PER_HOUR / 3600.0 * seconds, _rng)
 			if levels > 0:
-				notice.emit("%s reached level %d. Pick a perk." % [_first(f.name), f.level])
+				_level_news(f)
 				dirty = true
 		if Progression.is_wounded(f) and state.clock >= float(f.wound.until):
-			notice.emit("%s has recovered from %s." % [_first(f.name), f.wound.name.to_lower()])
+			_news("%s has healed from %s and is ready again." % [_first(f.name), f.wound.name.to_lower()], "healed",
+				{"tab": "Company", "fighter": f.id})
 			f.wound = {}
 			dirty = true
 
@@ -200,7 +228,8 @@ func advance(seconds: float) -> void:
 		if place.scouting_until > 0.0 and state.clock >= place.scouting_until:
 			place.scouting_until = 0.0
 			place.scouted = true
-			notice.emit("Scouts are back from %s." % WorldRules.LOCATIONS[location_id].name)
+			_news("Scouts are back from %s. Your win chance is on the war table." % WorldRules.LOCATIONS[location_id].name,
+				"scouts", {"tab": "War Table", "location": location_id})
 			dirty = true
 
 	if state.clock >= state.tavern.next_refresh:
@@ -214,10 +243,12 @@ func advance(seconds: float) -> void:
 ## Catches up after the game was closed, in small steps so events happen in order.
 func catch_up(seconds: float) -> void:
 	var left := clampf(seconds, 0.0, OFFLINE_CAP_SECONDS)
+	catching_up = true
 	while left > 0.0:
 		var step := minf(CATCH_UP_STEP, left)
 		advance(step)
 		left -= step
+	catching_up = false
 
 
 func wages_per_hour() -> float:
@@ -252,7 +283,7 @@ func _desertion() -> void:
 		return
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.level < b.level)
 	var gone: Dictionary = candidates[0]
-	notice.emit("%s deserted over unpaid wages. Their gear stays in the armory." % gone.name)
+	_news("%s left over unpaid wages. Their gear stays in the armory." % gone.name, "bad", {"tab": "Company"})
 	state.fighters.erase(gone.id)
 	state.unpaid *= 0.5
 	changed.emit()
@@ -310,6 +341,138 @@ func warband(members: Array) -> Array:
 	return out
 
 
+## Armory items nobody wears that make this fighter stronger. [{"item", "slot", "gain"}], best first.
+func upgrades_for(fighter_id: String, only_fresh: bool = false) -> Array:
+	var f: Dictionary = state.fighters.get(fighter_id, {})
+	if f.is_empty():
+		return []
+	var current := stats_of(fighter_id)
+	var worn := {}
+	for other in state.fighters.values():
+		for slot in other.equipment:
+			worn[other.equipment[slot]] = true
+	var out: Array = []
+	for item in state.armory.values():
+		if worn.has(item.id) or not CompanyRules.is_wearable(item):
+			continue
+		if only_fresh and not item.get("fresh", false):
+			continue
+		var fit := FighterStats.best_fit(f, state.armory, item, current)
+		if fit.problem != "" or fit.get("worn", false) or fit.power_before <= 0:
+			continue
+		var gain: float = float(fit.power_after - fit.power_before) / fit.power_before
+		if gain > 0.01:
+			out.append({"item": item.id, "slot": fit.slot, "gain": gain})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.gain > b.gain)
+	return out
+
+
+## Fighters who can go on a raid right now.
+func ready_fighters() -> Array:
+	return state.fighters.keys().filter(func(id: String) -> bool: return is_available(id))
+
+
+## How long the gold lasts at the current wages, in hours. INF when income covers the wages.
+func gold_hours_left() -> float:
+	var net := StrongholdRules.gold_per_minute(state) * 60.0 - wages_per_hour()
+	if net >= 0.0:
+		return INF
+	return maxf(state.gold, 0.0) / -net
+
+
+## Everything that waits for the player, for the status strip and the tab badges.
+## Each entry: {"id", "text", "tip", "tab", "link", "tone", "count"}. tone: good, warn, bad, info.
+func attention() -> Array:
+	var out: Array = []
+	var unread: int = state.reports.filter(func(r: Dictionary) -> bool: return not r.read).size()
+	if unread > 0:
+		out.append({"id": "reports", "text": _plural(unread, "report"), "tone": "good", "count": unread,
+			"tip": "Warbands are back. Read what happened.", "tab": "War Table",
+			"link": {"tab": "War Table", "reports": true}})
+	for f in state.fighters.values():
+		if not f.perk_choices.is_empty():
+			out.append({"id": "perk_" + f.id, "text": "%s: pick a perk" % _first(f.name), "tone": "good", "count": 1,
+				"tip": "%s reached level %d and can learn a perk." % [_first(f.name), f.level], "tab": "Company",
+				"link": {"tab": "Company", "fighter": f.id}})
+	# Count items, not item and fighter pairs: one ring that suits three fighters is one upgrade.
+	var upgrade_items := {}
+	var upgrade_target := ""
+	var upgrade_names := PackedStringArray()
+	for f in state.fighters.values():
+		if f.status == "run":
+			continue
+		var found := upgrades_for(f.id, true)
+		if not found.is_empty():
+			upgrade_names.append(_first(f.name))
+			if upgrade_target == "":
+				upgrade_target = f.id
+		for entry in found:
+			upgrade_items[entry.item] = true
+	var upgrade_total := upgrade_items.size()
+	if upgrade_total > 0:
+		out.append({"id": "upgrades", "text": _plural(upgrade_total, "upgrade"), "tone": "good", "count": upgrade_total,
+			"tip": "New items make %s stronger." % ", ".join(upgrade_names), "tab": "Company",
+			"link": {"tab": "Company", "fighter": upgrade_target}})
+	var captives: int = state.tavern.pool.filter(func(r: Dictionary) -> bool: return r.background == "captive").size()
+	if captives > 0:
+		out.append({"id": "captives", "text": "Captive at the tavern" if captives == 1 else "%d captives" % captives,
+			"tone": "info", "count": captives, "tip": "Captives are cheap to hire.", "tab": "Tavern",
+			"link": {"tab": "Tavern"}})
+	if state.unpaid > 0.5:
+		out.append({"id": "unpaid", "text": "Wages unpaid", "tone": "bad", "count": 0, "tab": "Company",
+			"tip": "Fighters fight worse until they are paid, and may leave. Raid or sell items for gold.",
+			"link": {"tab": "Company"}})
+	elif gold_hours_left() < 1.0:
+		out.append({"id": "gold", "text": "Gold runs low", "tone": "warn", "count": 0, "tab": "War Table",
+			"tip": "Gold pays wages for about %d more minutes. Raid or sell items." % maxi(1, roundi(gold_hours_left() * 60.0)),
+			"link": {"tab": "War Table"}})
+	if int(state.resources.provisions) < WorldRules.provisions_needed("millbrook", 3):
+		out.append({"id": "food", "text": "Low on provisions", "tone": "warn", "count": 0, "tab": "Tavern",
+			"tip": "Raids need provisions. Buy them at the tavern kitchen.", "link": {"tab": "Tavern"}})
+	var ready := ready_fighters().size()
+	if ready > 0:
+		out.append({"id": "ready", "text": "%d ready to raid" % ready, "tone": "info", "count": 0, "tab": "War Table",
+			"tip": "Fighters at home drill slowly. Raids give more XP and loot.", "link": {"tab": "War Table"}})
+	return out
+
+
+## A rough guess of how a place goes for your strongest warband: {"chance", "word", "tone"}.
+## Cached until the strongest warband changes.
+func difficulty(location_id: String) -> Dictionary:
+	var ids: Array = state.fighters.keys()
+	var powers := {}
+	for fighter_id in ids:
+		powers[fighter_id] = stats_of(fighter_id).power
+	ids.sort_custom(func(a: String, b: String) -> bool: return powers[a] > powers[b])
+	ids = ids.slice(0, 6)
+	var key := location_id
+	for fighter_id in ids:
+		key += "|%s:%d" % [fighter_id, roundi(powers[fighter_id])]
+	if _difficulty_cache.has(key):
+		return _difficulty_cache[key]
+	var members: Array = []
+	for fighter_id in ids:
+		members.append({"id": fighter_id, "row": "front" if stats_of(fighter_id).role == "melee" else "back"})
+	var chance := 0.0
+	if not members.is_empty():
+		chance = Combat.win_chance(warband(members), WorldRules.enemy_group(location_id), 8)
+	var result := {"chance": chance, "word": "Deadly", "tone": "bad"}
+	for band in DIFFICULTY:
+		if chance >= band[0]:
+			result.word = band[1]
+			result.tone = {"Easy": "good", "Fair": "info", "Risky": "warn"}[band[1]]
+			break
+	if _difficulty_cache.size() > 200:
+		_difficulty_cache.clear()
+	_difficulty_cache[key] = result
+	return result
+
+
+## Unread news for a player who last saw news number seen_id.
+func unread_news(seen_id: int) -> int:
+	return state.news.filter(func(n: Dictionary) -> bool: return int(n.id) > seen_id).size()
+
+
 # --- Action handlers: armory and company --------------------------------------
 
 func _add_item(item: Dictionary, by: String) -> Dictionary:
@@ -345,6 +508,17 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 	state.recent.push_front(event)
 	if state.recent.size() > MAX_RECENT:
 		state.recent.resize(MAX_RECENT)
+
+	var upgrade: Dictionary = event.upgrade
+	if not upgrade.is_empty():
+		var who := _first(state.fighters[upgrade.fighter].name)
+		_news("%s arrived: +%d%% power for %s." % [stored.name, roundi(upgrade.gain * 100.0), who], "upgrade",
+			{"tab": "Company", "fighter": upgrade.fighter},
+			{"label": "Equip on %s" % who, "type": "equip", "fighter": upgrade.fighter, "item": stored.id, "slot": upgrade.slot})
+	elif CompanyRules.is_wearable(stored):
+		_news("%s arrived in the armory. Nobody gets stronger from it right now." % stored.name, "item", {"tab": "Company"})
+	else:
+		_news("%s went to the stash. Buildings that come later will use it." % stored.name, "item", {"tab": "Company"})
 	item_arrived.emit(event)
 	return {"ok": true, "event": event}
 
@@ -379,7 +553,29 @@ func _equip(fighter_id: String, item_id: String, slot: String) -> Dictionary:
 	f.equipment[slot] = item_id
 	item.fresh = false
 	item.upgrade_for = ""
+	state.stats.equips += 1
 	return {"ok": true, "slot": slot}
+
+
+func _equip_best(fighter_id: String) -> Dictionary:
+	var f: Dictionary = state.fighters.get(fighter_id, {})
+	if f.is_empty():
+		return {"ok": false}
+	if f.status == "run":
+		return {"ok": false, "reason": "%s is out on a raid." % _first(f.name)}
+	var names := PackedStringArray()
+	for i in CompanyRules.SLOTS.size():
+		var best := upgrades_for(fighter_id)
+		if best.is_empty():
+			break
+		var item_name: String = state.armory[best[0].item].name
+		if not _equip(fighter_id, best[0].item, best[0].slot).get("ok", false):
+			break
+		names.append(item_name)
+	if names.is_empty():
+		return {"ok": false, "reason": "Nothing in the armory makes %s stronger." % _first(f.name)}
+	_news("%s put on %s." % [_first(f.name), ", ".join(names)], "info", {"tab": "Company", "fighter": fighter_id})
+	return {"ok": true, "count": names.size()}
 
 
 func _unequip(fighter_id: String, slot: String) -> Dictionary:
@@ -401,7 +597,28 @@ func _sell(item_id: String) -> Dictionary:
 	state.armory.erase(item_id)
 	state.gold += price
 	state.stats.gold_earned += price
+	state.sold.push_front({"item": item, "gold": price})
+	if state.sold.size() > MAX_SOLD:
+		state.sold.resize(MAX_SOLD)
+	_news("Sold %s for %d gold." % [item.name, price], "info", {"tab": "Company"},
+		{"label": "Undo", "type": "buy_back", "item": item_id})
 	return {"ok": true, "gold": price}
+
+
+func _buy_back(item_id: String) -> Dictionary:
+	for i in state.sold.size():
+		var entry: Dictionary = state.sold[i]
+		if str(entry.item.id) != item_id:
+			continue
+		var price := int(entry.gold)
+		if state.gold < price:
+			return {"ok": false, "reason": "Buying %s back costs %d gold." % [entry.item.name, price]}
+		state.gold -= price
+		state.stats.gold_earned -= price
+		state.armory[item_id] = entry.item
+		state.sold.remove_at(i)
+		return {"ok": true}
+	return {"ok": false, "reason": "That item is gone for good."}
 
 
 func _upgrade(building: String) -> Dictionary:
@@ -427,6 +644,8 @@ func _hire(index: int) -> Dictionary:
 	recruit.id = "f%d" % state.next_fighter_id
 	state.next_fighter_id += 1
 	state.fighters[recruit.id] = recruit
+	state.stats.hired += 1
+	_news("%s joined the company. Give them some gear." % recruit.name, "info", {"tab": "Company", "fighter": recruit.id})
 	return {"ok": true, "fighter": recruit.id}
 
 
@@ -435,7 +654,9 @@ func _dismiss(fighter_id: String) -> Dictionary:
 		return {"ok": false}
 	if state.fighters[fighter_id].status == "run":
 		return {"ok": false, "reason": "Wait until they are back from the raid."}
+	var gone: String = state.fighters[fighter_id].name
 	state.fighters.erase(fighter_id)
+	_news("%s left the company. Their gear stays in the armory." % gone, "info", {"tab": "Company"})
 	return {"ok": true}
 
 
@@ -511,6 +732,7 @@ func _send_run(location_id: String, members: Array) -> Dictionary:
 	for m in members:
 		state.fighters[m.id].status = "run"
 		state.fighters[m.id].run = run_id
+	state.stats.runs_sent += 1
 	return {"ok": true, "run": run_id, "minutes": minutes}
 
 
@@ -558,6 +780,8 @@ func _finish_run(run_id: String) -> void:
 		f.run = ""
 		var xp := WorldRules.XP_PER_TIER * float(loc.tier) * xp_share
 		var levels := Progression.add_xp(f, xp, rng)
+		if levels > 0:
+			_level_news(f)
 		var wound := {}
 		if summary.down or (summary.lowest < 0.35 and rng.randf() < 0.6):
 			var recovery: float = FighterStats.compute(f, state.armory).wound_recovery
@@ -576,8 +800,20 @@ func _finish_run(run_id: String) -> void:
 	state.reports.push_front(report)
 	if state.reports.size() > MAX_REPORTS:
 		state.reports.resize(MAX_REPORTS)
-	var headline: String = {"victory": "won at", "retreat": "pulled back from", "defeat": "lost at"}[result.outcome]
-	notice.emit("Your warband %s %s." % [headline, loc.name])
+	var headline: String = {"victory": "Victory at %s", "retreat": "Your warband pulled back from %s",
+		"defeat": "Defeat at %s"}[result.outcome] % loc.name
+	var loot_words := PackedStringArray()
+	for key in run.loot:
+		if key == "captives":
+			loot_words.append(_plural(int(run.loot[key]), "captive"))
+		else:
+			loot_words.append("+%d %s" % [int(run.loot[key]), key])
+	var wounded := lines.filter(func(l: Dictionary) -> bool: return l.wound != "").size()
+	var text := headline + (": " + ", ".join(loot_words) if not loot_words.is_empty() else ", no loot")
+	text += "." if wounded == 0 else ". %s wounded." % ("1 fighter" if wounded == 1 else "%d fighters" % wounded)
+	_news(text, {"victory": "win", "retreat": "loss", "defeat": "loss"}[result.outcome],
+		{"tab": "War Table", "reports": true},
+		{"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true)})
 	run_finished.emit(report)
 
 
@@ -603,7 +839,24 @@ func _add_captive() -> void:
 		names.append(f.name)
 	var captive := CompanyRules.new_recruit(_rng, "captive", names)
 	state.tavern.pool.push_front(captive)
-	notice.emit("Your warband brought back a captive. They wait at the tavern.")
+	_news("%s was brought back as a captive and waits at the tavern. Cheap to hire." % captive.name, "info", {"tab": "Tavern"})
+
+
+func _level_news(f: Dictionary) -> void:
+	_news("%s reached level %d. Pick a perk." % [_first(f.name), f.level], "level", {"tab": "Company", "fighter": f.id})
+
+
+## Adds an entry to the news. link: where clicking it goes. action: an apply() action with a "label", or {}.
+func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary = {}) -> void:
+	var entry := {
+		"id": state.next_news_id, "text": text, "kind": kind, "at": state.clock,
+		"link": link, "action": action,
+	}
+	state.next_news_id += 1
+	state.news.push_front(entry)
+	if state.news.size() > MAX_NEWS:
+		state.news.resize(MAX_NEWS)
+	news_added.emit(entry)
 
 
 # --- State, save and load ---------------------------------------------------
@@ -632,9 +885,12 @@ func new_state() -> Dictionary:
 		"next_item_id": 1,
 		"next_fighter_id": 1,
 		"next_run_id": 1,
+		"next_news_id": 1,
 		"seen": {},
 		"recent": [],
-		"stats": {"items_sent": 0, "gold_earned": 0.0, "by_player": {}},
+		"news": [],
+		"sold": [],
+		"stats": new_stats(),
 		"created_at": now,
 		"last_tick": now,
 	}
@@ -646,6 +902,11 @@ func new_state() -> Dictionary:
 		fresh.next_fighter_id += 1
 		fresh.fighters[recruit.id] = recruit
 	return fresh
+
+
+## Counters. The first-steps guide reads equips, runs_sent, reports_read and hired.
+static func new_stats() -> Dictionary:
+	return {"items_sent": 0, "gold_earned": 0.0, "by_player": {}, "equips": 0, "runs_sent": 0, "reports_read": 0, "hired": 0}
 
 
 func _new_world() -> Dictionary:
@@ -661,48 +922,77 @@ func reset() -> void:
 	changed.emit()
 
 
-func save_game() -> void:
+## Writes a temp file first and then swaps it in, so a crash mid-save never leaves a broken save.
+## Once an hour the old save is kept as stronghold.bak.json before it is replaced.
+func save_game(path: String = SAVE_PATH) -> void:
 	_save_timer = 0.0
 	state.last_tick = Time.get_unix_time_from_system()
-	var file := FileAccess.open(SAVE_PATH + ".tmp", FileAccess.WRITE)
+	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if file == null:
 		push_warning("Could not save: %s" % error_string(FileAccess.get_open_error()))
 		return
 	file.store_string(JSON.stringify(state, "\t"))
 	file.close()
-	# Write to a temp file first so a crash mid-save never leaves a broken save behind.
-	var final_path := ProjectSettings.globalize_path(SAVE_PATH)
-	if FileAccess.file_exists(SAVE_PATH):
+	var final_path := ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(path):
+		if path == SAVE_PATH and _backup_due():
+			DirAccess.copy_absolute(final_path, ProjectSettings.globalize_path(BACKUP_PATH))
 		DirAccess.remove_absolute(final_path)
-	DirAccess.rename_absolute(ProjectSettings.globalize_path(SAVE_PATH + ".tmp"), final_path)
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".tmp"), final_path)
 
 
-func load_game() -> bool:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return false
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+## Loads the save, falling back to the temp file if a crash hit between the two steps of a save.
+## A save that cannot be read is copied aside first, so starting fresh never deletes it.
+func load_game(path: String = SAVE_PATH) -> bool:
+	var source := path
+	if not FileAccess.file_exists(source):
+		if not FileAccess.file_exists(path + ".tmp"):
+			return false
+		source = path + ".tmp"
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(source))
 	if not data is Dictionary:
-		push_warning("Save file is unreadable, starting fresh.")
+		_keep_aside(source, "broken")
+		notice.emit.call_deferred("The save could not be read. It was kept as a copy, and a new company starts.")
 		return false
 	var version := int(data.get("version", 0))
-	if version < 2 or version > SAVE_VERSION:
-		notice.emit.call_deferred("New version: the stronghold starts fresh with a new company.")
+	if version > SAVE_VERSION:
+		_keep_aside(source, "newer")
+		notice.emit.call_deferred("This save is from a newer version of the game. It was kept as a copy.")
+		return false
+	if version < 2:
+		_keep_aside(source, "old")
 		return false
 	state = _normalize(data)
-	if version < SAVE_VERSION:
+	if version < 3:
 		notice.emit.call_deferred("Updated your save: fighters and armory kept, raids and the tavern are new.")
 	var away := Time.get_unix_time_from_system() - float(state.last_tick)
 	var gold_before: float = state.gold
+	var first_news := int(state.next_news_id)
 	catch_up(away)
+	away_report = {}
 	if away > 120.0:
-		notice.emit.call_deferred("While you were away: %d minutes passed, gold %+d." % [int(minf(away, OFFLINE_CAP_SECONDS) / 60.0), int(state.gold - gold_before)])
+		away_report = {"seconds": away, "capped": away > OFFLINE_CAP_SECONDS, "gold": state.gold - gold_before,
+			"first_news": first_news}
 	return true
+
+
+func _backup_due() -> bool:
+	if not FileAccess.file_exists(BACKUP_PATH):
+		return true
+	return Time.get_unix_time_from_system() - FileAccess.get_modified_time(BACKUP_PATH) > BACKUP_SECONDS
+
+
+func _keep_aside(path: String, reason: String) -> void:
+	var copy := path.get_basename() + ".%s-%d.json" % [reason, int(Time.get_unix_time_from_system())]
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(copy))
+	push_warning("Kept the old save as %s" % copy)
 
 
 ## Fills in anything missing from older saves, and puts integers back (JSON makes every number a float).
 ## Items are re-read so improvements to the item reader apply to items already in the armory.
 func _normalize(data: Dictionary) -> Dictionary:
 	var fresh := new_state()
+	var old_version := int(data.get("version", 0))
 	for key in fresh:
 		if not data.has(key):
 			data[key] = fresh[key]
@@ -711,8 +1001,31 @@ func _normalize(data: Dictionary) -> Dictionary:
 	data.clock = float(data.clock)
 	data.unpaid = float(data.unpaid)
 	data.renown = int(data.renown)
-	for key in ["next_item_id", "next_fighter_id", "next_run_id"]:
+	for key in ["next_item_id", "next_fighter_id", "next_run_id", "next_news_id"]:
 		data[key] = int(data[key])
+	var counters := new_stats()
+	for key in counters:
+		if not data.stats.has(key):
+			data.stats[key] = counters[key]
+		elif key != "by_player" and key != "gold_earned":
+			data.stats[key] = int(data.stats[key])
+	if old_version < 4:
+		# Saves from before the first-steps guide: count what the player has clearly done already.
+		var any_gear := false
+		for f in data.fighters.values():
+			for slot in f.equipment:
+				if str(f.equipment[slot]) != "":
+					any_gear = true
+		data.stats.equips = 1 if any_gear else 0
+		data.stats.runs_sent = 1 if not data.reports.is_empty() or not data.runs.is_empty() else 0
+		data.stats.reports_read = 1 if data.reports.any(func(r: Dictionary) -> bool: return r.get("read", false)) else 0
+		data.stats.hired = 1 if int(data.next_fighter_id) > STARTING_COMPANY.size() + 1 else 0
+	for entry in data.news:
+		entry.id = int(entry.id)
+		entry.at = float(entry.at)
+	for entry in data.sold:
+		entry.gold = int(entry.gold)
+		entry.item = _reread(entry.item)
 	for key in STARTING_RESOURCES:
 		data.resources[key] = int(data.resources.get(key, STARTING_RESOURCES[key]))
 	for id in StrongholdRules.ORDER:
@@ -809,3 +1122,7 @@ func _default_player_name() -> String:
 
 func _first(full: String) -> String:
 	return full.split(" ")[0]
+
+
+static func _plural(count: int, word: String) -> String:
+	return "%d %s%s" % [count, word, "" if count == 1 else "s"]

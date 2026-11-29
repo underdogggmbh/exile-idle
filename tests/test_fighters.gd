@@ -1,11 +1,8 @@
-extends SceneTree
+extends "res://tests/test_base.gd"
 ## Run: godot --headless --path . -s res://tests/test_fighters.gd
 ## Checks that real PoE2 items turn into the right stats, and that fighters wear them correctly.
 
-var failures := 0
-
-
-func _init() -> void:
+func _run() -> bool:
 	var items := {}
 	var armory := {}
 	var n := 0
@@ -113,8 +110,7 @@ func _init() -> void:
 	var xbow := FighterStats.compute(poacher, armory)
 	print("Poacher with Dragon Core: %d dps (%s), power %d" % [xbow.dps, _types(xbow.dps_by_type), xbow.power])
 
-	print("\n%s: %d failed checks" % ["FAIL" if failures else "OK", failures])
-	quit(failures)
+	return true
 
 
 func _types(by_type: Dictionary) -> String:
@@ -122,14 +118,3 @@ func _types(by_type: Dictionary) -> String:
 	for kind in by_type:
 		parts.append("%s %d" % [kind, by_type[kind]])
 	return ", ".join(parts)
-
-
-func check(label: String, got: Variant, expected: Variant) -> void:
-	var same: bool
-	if got is float or expected is float:
-		same = got != null and expected != null and is_equal_approx(float(got), float(expected))
-	else:
-		same = got == expected
-	if not same:
-		failures += 1
-		print("  FAIL %s: got %s, expected %s" % [label, got, expected])

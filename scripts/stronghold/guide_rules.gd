@@ -1,0 +1,49 @@
+class_name GuideRules
+extends RefCounted
+## First steps for a new player, one at a time, then goals across the map.
+## Read from the game state, so it can never get out of step with what the player did.
+
+const STEPS := [
+	{"id": "item", "text": "Hover an item in PoE2 and press %s", "link": {"tab": "Company"}},
+	{"id": "equip", "text": "Equip an item on a fighter", "link": {"tab": "Company"}},
+	{"id": "raid", "text": "Send a warband to Millbrook Farm", "link": {"tab": "War Table", "location": "millbrook"}},
+	{"id": "report", "text": "Read the report when the warband is back", "link": {"tab": "War Table", "reports": true}},
+	{"id": "hire", "text": "Hire one more fighter at the tavern", "link": {"tab": "Tavern"}},
+]
+
+
+static func step_done(state: Dictionary, step_id: String) -> bool:
+	var stats: Dictionary = state.stats
+	match step_id:
+		"item":
+			return int(stats.items_sent) > 0
+		"equip":
+			return int(stats.get("equips", 0)) > 0
+		"raid":
+			return int(stats.get("runs_sent", 0)) > 0
+		"report":
+			return int(stats.get("reports_read", 0)) > 0
+		"hire":
+			return int(stats.get("hired", 0)) > 0
+	return true
+
+
+## What to show now: {"kind": "step" | "goal" | "done", "text", "link", "number", "count"}.
+## hotkey_works: false when the Ctrl+B helper is off, so step one points at the paste button instead.
+static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: bool = true) -> Dictionary:
+	for i in STEPS.size():
+		var step: Dictionary = STEPS[i]
+		if step_done(state, step.id):
+			continue
+		var text: String = step.text
+		if step.id == "item":
+			text = text % hotkey if hotkey_works else "Copy an item in PoE2 with Ctrl+C, then click Paste item"
+		return {"kind": "step", "id": step.id, "text": text, "link": step.link, "number": i + 1, "count": STEPS.size()}
+	var by_tier: Array = WorldRules.LOCATIONS.keys()
+	by_tier.sort_custom(func(a: String, b: String) -> bool: return WorldRules.LOCATIONS[a].tier < WorldRules.LOCATIONS[b].tier)
+	for location_id in by_tier:
+		if int(state.world[location_id].beaten) == 0:
+			var loc: Dictionary = WorldRules.LOCATIONS[location_id]
+			return {"kind": "goal", "id": location_id, "text": "Take %s (tier %d)" % [loc.name, loc.tier],
+				"link": {"tab": "War Table", "location": location_id}}
+	return {"kind": "done", "id": "done", "text": "The Borderlands are yours. More lands come soon.", "link": {"tab": "War Table"}}

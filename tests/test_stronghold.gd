@@ -1,12 +1,9 @@
-extends SceneTree
+extends "res://tests/test_base.gd"
 ## Run: godot --headless --path . -s res://tests/test_stronghold.gd
 ## Feeds the sample items into a fresh game and checks the armory, equipping, selling,
 ## duplicates and the save round trip. Exits with the number of failed checks.
 
-var failures := 0
-
-
-func _init() -> void:
+func _run() -> bool:
 	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
 	hold.state = hold.new_state()
 	var items := _sample_items()
@@ -82,8 +79,118 @@ func _init() -> void:
 		hold.stats_of(poacher).power)
 
 	hold.free()
-	print("\n%s: %d failed checks" % ["FAIL" if failures else "OK", failures])
-	quit(failures)
+	_second_screen_layer(by_name)
+	_save_safety()
+	return true
+
+
+## News, undo, equip best, what needs attention, the first steps guide and map difficulty.
+func _second_screen_layer(by_name: Dictionary) -> void:
+	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
+	hold.state = hold.new_state()
+	check("guide starts at step one", GuideRules.current(hold.state).id, "item")
+	check("step one names the hotkey", GuideRules.current(hold.state).text.contains("Ctrl+B"), true)
+	check("without the helper, step one points at Paste item",
+		GuideRules.current(hold.state, "Ctrl+B", false).text.contains("Paste item"), true)
+
+	var added: Dictionary = hold.add_item(by_name["Mind Gyre"], "Dani")
+	check("an item makes news", hold.state.news.size(), 1)
+	check("upgrade news offers to equip", hold.state.news[0].action.get("type", ""), "equip")
+	check("guide moves on to equipping", GuideRules.current(hold.state).id, "equip")
+	check("attention lists the upgrade", _attention_ids(hold).has("upgrades"), true)
+	check("attention lists ready fighters", _attention_ids(hold).has("ready"), true)
+	check("the news action equips the item", hold.apply(hold.state.news[0].action).ok, true)
+	check("the ring is worn now", hold.worn_by(added.event.item_id) != "", true)
+	check("no upgrade waits after equipping", _attention_ids(hold).has("upgrades"), false)
+	check("guide moves on to the raid", GuideRules.current(hold.state).id, "raid")
+
+	var exalt_id: String = hold.add_item(by_name["Exalted Orb"], "Tom").event.item_id
+	var gold_before: float = hold.state.gold
+	check("sell the exalt", hold.sell(exalt_id).ok, true)
+	check("selling offers an undo", hold.state.news[0].action.get("type", ""), "buy_back")
+	check("undo buys it back", hold.buy_back(exalt_id).ok, true)
+	check("the exalt is back", hold.state.armory.has(exalt_id), true)
+	check("the gold is back", hold.state.gold, gold_before)
+	check("undo works only once", hold.buy_back(exalt_id).ok, false)
+
+	for item in by_name.values():
+		hold.add_item(item, "Dani")
+	var poacher := _fighter_with_background(hold, "poacher")
+	hold.state.fighters[poacher].attributes = {"str": 40, "dex": 60, "int": 10}
+	var power_before: int = hold.stats_of(poacher).power
+	var best: Dictionary = hold.equip_best(poacher)
+	check("equip best puts something on", best.get("count", 0) > 0, true)
+	check("equip best makes them stronger", hold.stats_of(poacher).power > power_before, true)
+	check("nothing better is left for them", hold.upgrades_for(poacher).size(), 0)
+
+	var members: Array = []
+	for fighter_id in hold.ready_fighters():
+		members.append({"id": fighter_id, "row": "front"})
+	hold.state.resources.provisions = 100
+	check("send a raid", hold.send_run("millbrook", members).ok, true)
+	check("guide waits for the report", GuideRules.current(hold.state).id, "report")
+	hold.advance(60.0 * 60.0)
+	check("a finished raid makes news", hold.state.news[0].kind in ["win", "loss"], true)
+	check("raid news offers to send again", hold.state.news[0].action.get("type", ""), "send_run")
+	check("attention lists the report", _attention_ids(hold).has("reports"), true)
+	hold.mark_reports_read()
+	check("reading reports clears it", _attention_ids(hold).has("reports"), false)
+	check("guide moves on to hiring", GuideRules.current(hold.state).id, "hire")
+	hold.state.gold = 1000.0
+	check("hire someone", hold.hire(0).ok, true)
+	check("first steps done, goals next", GuideRules.current(hold.state).kind, "goal")
+	check("news never grows past its limit", hold.state.news.size() <= hold.MAX_NEWS, true)
+
+	var easy: Dictionary = hold.difficulty("millbrook")
+	check("difficulty has a word", easy.word in ["Easy", "Fair", "Risky", "Deadly"], true)
+	check("the keep looks deadly for a young company", hold.difficulty("redcliff").word, "Deadly")
+	check("difficulty is cached", hold.difficulty("millbrook") == easy, true)
+
+	var old: Dictionary = JSON.parse_string(JSON.stringify(hold.state))
+	old.version = 3
+	old.stats = {"items_sent": 5, "gold_earned": 10.0, "by_player": {}}
+	for key in ["news", "sold", "next_news_id"]:
+		old.erase(key)
+	var migrated: Dictionary = hold._normalize(old)
+	check("old saves get news", migrated.news, [])
+	check("old saves get a news counter", migrated.next_news_id, 1)
+	check("old saves with gear skip the equip step", migrated.stats.equips, 1)
+	check("old saves with reports skip the raid step", migrated.stats.runs_sent, 1)
+	hold.free()
+
+
+## The save survives a crash between its two steps, and a broken save is kept, never deleted.
+func _save_safety() -> void:
+	var path := "user://test_save.json"
+	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
+	hold.state = hold.new_state()
+	hold.state.gold = 4321.0
+	hold.save_game(path)
+	var other: Node = load("res://scripts/autoload/stronghold.gd").new()
+	check("save loads", other.load_game(path), true)
+	check("save keeps the gold", roundi(other.state.gold), 4321)
+
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(path + ".tmp"))
+	check("a save left as .tmp still loads", other.load_game(path), true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".tmp"))
+
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string("{ this is not json")
+	file.close()
+	check("a broken save does not load", other.load_game(path), false)
+	var kept := false
+	for name in DirAccess.get_files_at("user://"):
+		if name.begins_with("test_save.broken-"):
+			kept = true
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + name))
+	check("the broken save is kept as a copy", kept, true)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	hold.free()
+	other.free()
+
+
+func _attention_ids(hold: Node) -> Array:
+	return hold.attention().map(func(entry: Dictionary) -> String: return entry.id)
 
 
 func _id_of(hold: Node, item_name: String) -> String:
@@ -105,10 +212,3 @@ func _sample_items() -> Array:
 	for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/items_advanced.txt")):
 		items.append(PoeItemParser.parse(text))
 	return items
-
-
-func check(label: String, got: Variant, expected: Variant) -> void:
-	var same: bool = is_equal_approx(got, expected) if got is float or expected is float else got == expected
-	if not same:
-		failures += 1
-		print("  FAIL %s: got %s, expected %s" % [label, got, expected])
