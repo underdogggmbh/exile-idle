@@ -164,6 +164,14 @@ func _tile(cell: Vector2i, tile: Vector2i, tint: Color = Color.WHITE, offset: Ve
 	draw_texture_rect_region(Tiles.SHEET, Rect2(Vector2(cell) * CELL + offset, Vector2(s, s)), Tiles.region(tile), tint)
 
 
+## Where a place is on screen, for the guide's beacon. Empty when it is in another region.
+func place_rect(location_id: String) -> Rect2:
+	if not WorldRules.LOCATIONS.has(location_id) or WorldRules.region_of(location_id) != region or not is_visible_in_tree():
+		return Rect2()
+	var cell: Vector2i = WorldRules.LOCATIONS[location_id].cell
+	return Rect2(global_position + _offset + Vector2(cell) * CELL * _scale, Vector2(CELL, CELL) * _scale)
+
+
 func _center(cell: Vector2i) -> Vector2:
 	return Vector2(cell) * CELL + Vector2(CELL, CELL) / 2.0
 

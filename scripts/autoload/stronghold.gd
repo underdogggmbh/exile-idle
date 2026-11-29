@@ -376,7 +376,7 @@ func advance(seconds: float) -> void:
 				dirty = true
 		if Progression.is_wounded(f) and state.clock >= float(f.wound.until):
 			_news("%s has healed from %s and is ready again." % [_first(f.name), f.wound.name.to_lower()], "healed",
-				{"tab": "Company", "fighter": f.id})
+				{"tab": "Company", "fighter": f.id}, {}, [["face", f.background, _first(f.name)], ["icon", "life"], ["word", "ready", "good"]])
 			f.wound = {}
 			dirty = true
 
@@ -394,7 +394,8 @@ func advance(seconds: float) -> void:
 			place.scouting_until = 0.0
 			place.scouted = true
 			_news("Scouts are back from %s. Your win chance is on the war table." % WorldRules.LOCATIONS[location_id].name,
-				"scouts", {"tab": "War Table", "location": location_id})
+				"scouts", {"tab": "War Table", "location": location_id}, {},
+				[["icon", "scout"], ["text", WorldRules.LOCATIONS[location_id].name], ["word", "scouted", "info"]])
 			dirty = true
 
 	if state.clock >= state.tavern.next_refresh:
@@ -697,14 +698,16 @@ func gold_hours_left() -> float:
 
 
 ## Everything that waits for the player, for the status strip and the tab badges.
-## Each entry: {"id", "text", "tip", "tab", "link", "tone", "count"}. tone: good, warn, bad, info.
+## Each entry: {"id", "text", "tip", "tab", "link", "tone", "count", "icon", "word"}. tone: good, warn, bad, info.
+## icon names a Tiles icon (Tiles.named), word is the one word a chip shows until the player has clicked it once.
+## Entries with "on": "counter" show on the top bar's counters instead of as a chip.
 func attention() -> Array:
 	var out: Array = []
 	if not state.raid.incoming.is_empty():
 		var incoming: Dictionary = state.raid.incoming
 		var holds := float(incoming.get("hold", 0.0)) >= RaidRules.HOLD_ENOUGH
 		var can_pay: bool = state.gold >= int(incoming.tribute)
-		out.append({"id": "raid", "text": "Raiders coming: walls hold" if holds else (
+		out.append({"id": "raid", "icon": "shield", "word": "raiders", "on": "timer", "text": "Raiders coming: walls hold" if holds else (
 			"Raiders coming: defend or pay" if can_pay else "Raiders coming: walls may fall"),
 			"tone": "good" if holds else "bad", "count": 0 if holds else 1, "tab": "Stronghold",
 			"link": {"tab": "Stronghold", "building": "walls"},
@@ -712,14 +715,16 @@ func attention() -> Array:
 				if holds else "The walls may fall. Keep fighters home, or pay %d gold and they turn back." % int(incoming.tribute)]})
 	var unread: int = state.reports.filter(func(r: Dictionary) -> bool: return not r.read).size()
 	if unread > 0:
-		out.append({"id": "reports", "text": _plural(unread, "report"), "tone": "good", "count": unread,
+		out.append({"id": "reports", "icon": "report", "word": "reports", "text": _plural(unread, "report"), "tone": "good", "count": unread,
 			"tip": "Warbands are back. Read what happened.", "tab": "War Table",
 			"link": {"tab": "War Table", "reports": true}})
-	for f in state.fighters.values():
-		if not f.perk_choices.is_empty():
-			out.append({"id": "perk_" + f.id, "text": "%s: pick a perk" % _first(f.name), "tone": "good", "count": 1,
-				"tip": "%s reached level %d and can learn a perk." % [_first(f.name), f.level], "tab": "Company",
-				"link": {"tab": "Company", "fighter": f.id}})
+	# One entry for every fighter with a perk to pick: the crown and how many. The link opens the first one.
+	var leveled: Array = state.fighters.values().filter(func(f: Dictionary) -> bool: return not f.perk_choices.is_empty())
+	if not leveled.is_empty():
+		var who := PackedStringArray(leveled.map(func(f: Dictionary) -> String: return _first(f.name)))
+		out.append({"id": "perks", "icon": "level_up", "word": "perks", "text": "%s: pick a perk" % ", ".join(who),
+			"tone": "good", "count": leveled.size(), "tab": "Company", "link": {"tab": "Company", "fighter": leveled[0].id},
+			"tip": "Level up: %s can learn a perk." % ", ".join(who)})
 	# Count items, not item and fighter pairs: one ring that suits three fighters is one upgrade.
 	var upgrade_items := {}
 	var upgrade_target := ""
@@ -736,35 +741,36 @@ func attention() -> Array:
 			upgrade_items[entry.item] = true
 	var upgrade_total := upgrade_items.size()
 	if upgrade_total > 0:
-		out.append({"id": "upgrades", "text": _plural(upgrade_total, "upgrade"), "tone": "good", "count": upgrade_total,
+		out.append({"id": "upgrades", "icon": "upgrade", "word": "upgrades", "text": _plural(upgrade_total, "upgrade"), "tone": "good", "count": upgrade_total,
 			"tip": "New items make %s stronger." % ", ".join(upgrade_names), "tab": "Company",
 			"link": {"tab": "Company", "fighter": upgrade_target}})
 	var worth_building := StrongholdRules.worth_building(state)
 	if worth_building != "":
 		var target := {"tab": "Stronghold", "building": "keep"} if worth_building == "keep" else {"tab": "Stronghold", "empty_plot": true}
-		out.append({"id": "builder", "text": "Keep upgrade ready" if worth_building == "keep" else "Builder free",
+		out.append({"id": "builder", "icon": "keep" if worth_building == "keep" else "plus", "word": "keep" if worth_building == "keep" else "build", "number": 0,
+			"text": "Keep upgrade ready" if worth_building == "keep" else "Builder free",
 			"tone": "good", "count": 1, "tab": "Stronghold", "link": target,
 			"tip": "A builder is free and you can afford the next keep stage." if worth_building == "keep"
 				else "A builder is free and you can afford to build on an empty plot."})
 	var captives: int = state.tavern.pool.filter(func(r: Dictionary) -> bool: return r.background == "captive").size()
 	if captives > 0:
-		out.append({"id": "captives", "text": "Captive at the tavern" if captives == 1 else "%d captives" % captives,
+		out.append({"id": "captives", "icon": "tavern", "word": "captive", "text": "Captive at the tavern" if captives == 1 else "%d captives" % captives,
 			"tone": "info", "count": captives, "tip": "Captives are cheap to hire.", "tab": "Tavern",
 			"link": {"tab": "Tavern"}})
 	if state.unpaid > 0.5:
-		out.append({"id": "unpaid", "text": "Wages unpaid", "tone": "bad", "count": 0, "tab": "Company",
+		out.append({"id": "unpaid", "icon": "coin", "word": "unpaid", "on": "counter", "text": "Wages unpaid", "tone": "bad", "count": 0, "tab": "Company",
 			"tip": "Fighters fight worse until they are paid, and may leave. Raid or sell items for gold.",
 			"link": {"tab": "Company"}})
 	elif gold_hours_left() < 1.0:
-		out.append({"id": "gold", "text": "Gold runs low", "tone": "warn", "count": 0, "tab": "War Table",
+		out.append({"id": "gold", "icon": "coin", "word": "gold", "on": "counter", "text": "Gold runs low", "tone": "warn", "count": 0, "tab": "War Table",
 			"tip": "Gold pays wages for about %d more minutes. Raid or sell items." % maxi(1, roundi(gold_hours_left() * 60.0)),
 			"link": {"tab": "War Table"}})
 	if state.hungry:
-		out.append({"id": "food", "text": "No food", "tone": "bad", "count": 0, "tab": "Tavern",
+		out.append({"id": "food", "icon": "provisions", "word": "food", "on": "counter", "text": "No food", "tone": "bad", "count": 0, "tab": "Tavern",
 			"tip": "The company is hungry and fights worse. Build a farm or buy provisions at the tavern kitchen.",
 			"link": {"tab": "Tavern"}})
 	elif int(state.resources.provisions) < maxi(WorldRules.provisions_needed("millbrook", 3), roundi(food_per_hour() * 3.0)):
-		out.append({"id": "food", "text": "Low on provisions", "tone": "warn", "count": 0, "tab": "Tavern",
+		out.append({"id": "food", "icon": "provisions", "word": "food", "on": "counter", "text": "Low on provisions", "tone": "warn", "count": 0, "tab": "Tavern",
 			"tip": "Fighters at home eat %s an hour and raids pack some. A farm makes more; the tavern kitchen sells them."
 				% str(food_per_hour()), "link": {"tab": "Tavern"}})
 	var cap := StrongholdRules.storage(state)
@@ -773,25 +779,25 @@ func attention() -> Array:
 		if int(state.resources.get(key, 0)) >= cap:
 			full.append(key)
 	if not full.is_empty():
-		out.append({"id": "full", "text": "%s store full" % full[0].capitalize() if full.size() == 1 else "Stores full",
+		out.append({"id": "full", "icon": full[0], "word": "full", "on": "counter", "text": "%s store full" % full[0].capitalize() if full.size() == 1 else "Stores full",
 			"tone": "warn", "count": 0, "tab": "Stronghold", "link": {"tab": "Stronghold", "building": "keep"},
 			"tip": "Full: %s. Nothing more fits until you spend some or upgrade the keep." % ", ".join(full)})
 	var idle_workers := StrongholdRules.workers_free(state)
 	if idle_workers > 0 and StrongholdRules.open_slots(state) > 0:
-		out.append({"id": "workers", "text": _plural(idle_workers, "idle worker"), "tone": "info", "count": 0,
+		out.append({"id": "workers", "icon": "worker", "word": "idle", "number": idle_workers, "text": _plural(idle_workers, "idle worker"), "tone": "info", "count": 0,
 			"tab": "Stronghold", "link": {"tab": "Stronghold"},
 			"tip": "Put them in a farm, lumber camp or quarry so they make something."})
 	var medicine := best_medicine()
 	if not medicine.is_empty() and not patients().is_empty():
 		var patient: Dictionary = patients()[0]
-		out.append({"id": "treat", "text": "Treat %s" % _first(patient.name), "tone": "info", "count": 0, "tab": "Company",
+		out.append({"id": "treat", "icon": "flask", "word": "treat", "text": "Treat %s" % _first(patient.name), "tone": "info", "count": 0, "tab": "Company",
 			"tip": "A spare flask in the armory can shorten %s's wound." % _first(patient.name),
 			"link": {"tab": "Company", "fighter": patient.id}})
 	var ideas := library_suggestions()
 	if not ideas.is_empty():
 		var idea: Dictionary = ideas[0]
 		var gains: int = ideas.filter(func(i: Dictionary) -> bool: return float(i.gain) > 0.0).size()
-		out.append({"id": "gems", "text": "Library: " + str(idea.text).substr(0, 1).to_lower() + str(idea.text).substr(1),
+		out.append({"id": "gems", "icon": "library", "word": "library", "text": "Library: " + str(idea.text).substr(0, 1).to_lower() + str(idea.text).substr(1),
 			"tone": "good" if gains > 0 else "info", "count": gains, "tab": "Stronghold",
 			"link": {"tab": "Stronghold", "building": StrongholdRules.single(state, "library").id, "library_fighter": idea.fighter},
 			"tip": "Gems in the stash can make your fighters stronger at the library." + (
@@ -800,12 +806,12 @@ func attention() -> Array:
 	var waystones: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return WorldRules.is_waystone(i))
 	if not waystones.is_empty() and StrongholdRules.level(state, "war_table") >= EXPEDITION_WAR_TABLE \
 			and state.runs.size() < StrongholdRules.warbands(state) and not ready_fighters().is_empty():
-		out.append({"id": "waystones", "text": "Expedition ready", "tone": "info", "count": 0, "tab": "War Table",
+		out.append({"id": "waystones", "icon": "waystone", "word": "expedition", "text": "Expedition ready", "tone": "info", "count": 0, "tab": "War Table",
 			"tip": "%s in the stash. Send a warband through one from the war table." % _plural(waystones.size(), "waystone"),
 			"link": {"tab": "War Table", "expeditions": true}})
 	var ready := ready_fighters().size()
 	if ready > 0:
-		out.append({"id": "ready", "text": "%d ready to raid" % ready, "tone": "info", "count": 0, "tab": "War Table",
+		out.append({"id": "ready", "icon": "ready", "word": "ready", "number": ready, "text": "%d ready to raid" % ready, "tone": "info", "count": 0, "tab": "War Table",
 			"tip": "Fighters at home drill slowly. Raids give more XP and loot.", "link": {"tab": "War Table"}})
 	# Only a few chips fit: bad news first, then warnings, then good news, then hints. Same order within a tone.
 	var sorted: Array = []
@@ -814,9 +820,7 @@ func attention() -> Array:
 	return sorted
 
 
-## A rough guess of how a place goes for your strongest warband: {"chance", "word", "tone"}.
-## Cached until the strongest warband changes.
-## A rough win chance and its word. With picked members ({id, row}) it guesses for that warband,
+## A rough win chance and its word, {"chance", "word", "tone"}, cached per warband. With picked members ({id, row}) it guesses for that warband,
 ## otherwise for the six strongest fighters.
 func difficulty(location: Variant, picked: Array = []) -> Dictionary:
 	var location_id: String = location.get("id", location.get("name", "")) if location is Dictionary else location
@@ -912,9 +916,12 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 		var who := _first(state.fighters[upgrade.fighter].name)
 		_news("%s arrived: +%d%% power for %s." % [stored.name, roundi(upgrade.gain * 100.0), who], "upgrade",
 			{"tab": "Company", "fighter": upgrade.fighter},
-			{"label": "Equip on %s" % who, "type": "equip", "fighter": upgrade.fighter, "item": stored.id, "slot": upgrade.slot})
+			{"label": "Equip on %s" % who, "type": "equip", "fighter": upgrade.fighter, "item": stored.id, "slot": upgrade.slot},
+			[_item_part(stored), ["text", stored.name], ["delta", 100.0, 100.0 * (1.0 + float(upgrade.gain))],
+				["face", state.fighters[upgrade.fighter].background, who]])
 	elif CompanyRules.is_wearable(stored):
-		_news("%s arrived in the armory. Nobody gets stronger from it right now." % stored.name, "item", {"tab": "Company"})
+		_news("%s arrived in the armory. Nobody gets stronger from it right now." % stored.name, "item", {"tab": "Company"}, {},
+			[_item_part(stored), ["text", stored.name], ["delta", 1.0, 1.0]])
 	else:
 		var count := ""
 		if counted > 0:
@@ -931,7 +938,10 @@ func _add_item(item: Dictionary, by: String) -> Dictionary:
 					action = idea.action
 					link = {"tab": "Stronghold", "building": StrongholdRules.single(state, "library").id, "library_fighter": idea.fighter}
 					break
-		_news("%s went to the stash%s. %s." % [stored.name, count, hint], "item", link, action)
+		var parts: Array = [_item_part(stored), ["text", stored.name]]
+		if counted > 0:
+			parts.append(["word", "+%d" % counted, "good"])
+		_news("%s went to the stash%s. %s." % [stored.name, count, hint], "item", link, action, parts)
 	item_arrived.emit(event)
 	return {"ok": true, "event": event}
 
@@ -1238,7 +1248,8 @@ func _finish_build(building_id: String) -> void:
 		state.workers = int(state.workers) + settlers
 		_news("The stronghold is now %s %s: %d plots, more storage, %s arrived." % [
 			"an" if StrongholdRules.stage(state)[0] in "AEIOU" else "a", StrongholdRules.stage(state),
-			StrongholdRules.plots(state), _plural(settlers, "new worker")], "keep", {"tab": "Stronghold", "building": building_id})
+			StrongholdRules.plots(state), _plural(settlers, "new worker")], "keep", {"tab": "Stronghold", "building": building_id}, {},
+			[["icon", "keep"], ["text", StrongholdRules.stage(state)], ["icon", "worker"], ["word", "+%d" % settlers, "good"]])
 		return
 	var moved := 0
 	if StrongholdRules.BUILDINGS[b.kind].has("makes"):
@@ -1248,7 +1259,9 @@ func _finish_build(building_id: String) -> void:
 		title.to_lower(), b.level, StrongholdRules.effect_text(b.kind, b.level).substr(0, 1).to_lower() + StrongholdRules.effect_text(b.kind, b.level).substr(1)]
 	if moved > 0:
 		text += " %s started work." % _plural(moved, "worker")
-	_news(text, "built", {"tab": "Stronghold", "building": building_id})
+	var built_icon := StrongholdRules.icon(b.kind, int(b.level))
+	_news(text, "built", {"tab": "Stronghold", "building": building_id}, {},
+		[["cell", built_icon.x, built_icon.y], ["text", title], ["word", "built" if b.level == 1 else "level %d" % b.level, "good"]])
 
 
 func _treat(fighter_id: String, item_id: String) -> Dictionary:
@@ -1549,12 +1562,13 @@ func _start_raid(source_id: String) -> void:
 		"tribute": cost, "hold": 0.0, "warned_fall": false}
 	_update_hold()
 	var text := "%s are on their way and reach the walls in %s." % [place.name, UiKit.duration(minutes * 60.0)]
+	var parts: Array = [["shield", RaidRules.verdict(float(state.raid.incoming.hold))[2]], ["text", place.name], ["time", minutes * 60.0]]
 	if float(state.raid.incoming.hold) >= RaidRules.HOLD_ENOUGH:
-		_news(text + " The walls and the fighters at home should hold them.", "raid_safe", {"tab": "Stronghold", "building": "walls"})
+		_news(text + " The walls and the fighters at home should hold them.", "raid_safe", {"tab": "Stronghold", "building": "walls"}, {}, parts)
 	else:
 		state.raid.incoming.warned_fall = true
 		_news(text + " The walls may fall: keep fighters home, or pay %d gold and they turn back." % cost, "raid",
-			{"tab": "Stronghold", "building": "walls"}, {"label": "Pay %d gold" % cost, "type": "tribute", "raid": state.clock})
+			{"tab": "Stronghold", "building": "walls"}, {"label": "Pay %d gold" % cost, "type": "tribute", "raid": state.clock}, parts)
 
 
 ## Works out again whether the walls would hold, with who is home now. Says so once if they stop holding.
@@ -1568,7 +1582,8 @@ func _update_hold() -> void:
 		incoming.warned_fall = true
 		_news("The walls may not hold against the %s any more. Keep fighters home, or pay %d gold." % [
 			str(incoming.place.name).to_lower(), int(incoming.tribute)], "raid", {"tab": "Stronghold", "building": "walls"},
-			{"label": "Pay %d gold" % int(incoming.tribute), "type": "tribute", "raid": float(incoming.seen)})
+			{"label": "Pay %d gold" % int(incoming.tribute), "type": "tribute", "raid": float(incoming.seen)},
+			[["shield", "split"], ["text", incoming.place.name], ["time", float(incoming.arrive) - state.clock]])
 
 
 func _resolve_raid() -> void:
@@ -1653,13 +1668,19 @@ func _resolve_raid() -> void:
 		var words := PackedStringArray()
 		for key in loot:
 			words.append("+%d %s" % [int(loot[key]), key])
-		_news("%s broke on your walls: %s%s" % [place.name, ", ".join(words), tail], "win", {"tab": "War Table", "reports": true})
+		var parts: Array = [["shield", "whole"], ["text", place.name], ["word", "held", "good"]]
+		for key in loot:
+			parts.append(["res", key, int(loot[key])])
+		_news("%s broke on your walls: %s%s" % [place.name, ", ".join(words), tail], "win", {"tab": "War Table", "reports": true}, {}, parts)
 	else:
 		var words := PackedStringArray()
 		for key in lost:
 			words.append("%d %s" % [int(lost[key]), key])
 		var taken := ", ".join(words) if not words.is_empty() else "nothing, the stores were empty"
-		_news("%s broke in and took %s%s" % [place.name, taken, tail], "loss", {"tab": "War Table", "reports": true})
+		var parts: Array = [["shield", "split"], ["text", place.name]]
+		for key in lost:
+			parts.append(["res", key, -int(lost[key])])
+		_news("%s broke in and took %s%s" % [place.name, taken, tail], "loss", {"tab": "War Table", "reports": true}, {}, parts)
 	run_finished.emit(report)
 
 
@@ -1691,7 +1712,7 @@ func _tribute(raid_id: float = -1.0) -> Dictionary:
 	for location_id in state.raid.threat:
 		state.raid.threat[location_id] = float(state.raid.threat[location_id]) * 0.5
 	_news("%s turned back after you paid %d gold." % [incoming.place.name, cost], "info",
-		{"tab": "Stronghold", "building": "walls"})
+		{"tab": "Stronghold", "building": "walls"}, {}, [["shield", "whole"], ["text", incoming.place.name], ["res", "gold", -cost]])
 	return {"ok": true, "gold": cost}
 
 
@@ -1893,7 +1914,8 @@ func _hire(index: int) -> Dictionary:
 	state.next_fighter_id += 1
 	state.fighters[recruit.id] = recruit
 	state.stats.hired += 1
-	_news("%s joined the company. Give them some gear." % recruit.name, "info", {"tab": "Company", "fighter": recruit.id})
+	_news("%s joined the company. Give them some gear." % recruit.name, "info", {"tab": "Company", "fighter": recruit.id}, {},
+		[["face", recruit.background, recruit.name], ["word", "joined", "good"]])
 	return {"ok": true, "fighter": recruit.id}
 
 
@@ -2083,8 +2105,14 @@ func _finish_run(run_id: String) -> void:
 	var again := {}
 	if on_map:
 		again = {"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true)}
+	var parts: Array = [["icon", {"victory": "won", "retreat": "warning", "defeat": "lost"}[result.outcome]], ["text", loc.name]]
+	for key in run.loot:
+		parts.append(["res", "person" if key == "captives" else key, int(run.loot[key])])
+	if wounded > 0:
+		parts.append(["icon", "wounded"])
+		parts.append(["word", str(wounded), "bad"])
 	_news(text, {"victory": "win", "retreat": "loss", "defeat": "loss"}[result.outcome],
-		{"tab": "War Table", "reports": true}, again)
+		{"tab": "War Table", "reports": true}, again, parts)
 	run_finished.emit(report)
 
 
@@ -2134,19 +2162,35 @@ func _add_captive() -> void:
 		names.append(f.name)
 	var captive := CompanyRules.new_recruit(_rng, "captive", names)
 	state.tavern.pool.push_front(captive)
-	_news("%s was brought back as a captive and waits at the tavern. Cheap to hire." % captive.name, "info", {"tab": "Tavern"})
+	_news("%s was brought back as a captive and waits at the tavern. Cheap to hire." % captive.name, "info", {"tab": "Tavern"}, {},
+		[["icon", "tavern"], ["face", "captive", captive.name]])
+
+
+## An item's icon as a news part: gems by color, everything else by its cell.
+static func _item_part(item: Dictionary) -> Array:
+	if not SkillRules.gem_info(item).is_empty():
+		return ["gem", SkillRules.gem_color(item), int(SkillRules.gem_info(item).level)]
+	var cell := Tiles.item_icon(item)
+	return ["cell", cell.x, cell.y]
 
 
 func _level_news(f: Dictionary) -> void:
-	_news("%s reached level %d. Pick a perk." % [_first(f.name), f.level], "level", {"tab": "Company", "fighter": f.id})
+	_news("%s reached level %d. Pick a perk." % [_first(f.name), f.level], "level", {"tab": "Company", "fighter": f.id}, {},
+		[["icon", "level_up"], ["face", f.background, _first(f.name)], ["word", "level %d" % f.level, "good"]])
 
 
 ## Adds an entry to the news. link: where clicking it goes. action: an apply() action with a "label", or {}.
-func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary = {}) -> void:
+## parts: the same news as icons and numbers for the news bar (NewsBar.parts_row), saved as plain values:
+## ["icon", name] (Tiles.named), ["cell", x, y], ["gem", color, level], ["text", words], ["res", key, amount],
+## ["delta", before, after], ["shield", state], ["time", seconds], ["face", background, name], ["word", words, tone].
+## The sentence stays as the tooltip and in All news.
+func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary = {}, parts: Array = []) -> void:
 	var entry := {
 		"id": state.next_news_id, "text": text, "kind": kind, "at": state.clock,
 		"link": link, "action": action,
 	}
+	if not parts.is_empty():
+		entry.parts = parts
 	state.next_news_id += 1
 	state.news.push_front(entry)
 	if state.news.size() > MAX_NEWS:

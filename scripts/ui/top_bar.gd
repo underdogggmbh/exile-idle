@@ -1,28 +1,33 @@
 class_name TopBar
 extends PanelContainer
-## The strip across the top: gold and resources, the tabs with their badges, the Ctrl+B state,
-## the paste button and the sound.
+## The strip across the top: gold and the resources, the tabs with their badges, the Ctrl+B key, the paste
+## button and the sound. The counters carry their own warnings: a thin bar under each resource shows how full
+## the store is (orange with a tick when full), a red "!" means unpaid wages or hunger, an hourglass means it
+## runs out within the hour. Clicking a counter goes where it can be fixed.
 
 signal tab_selected(tab: String)
+signal navigate(link: Dictionary)
 
 const TABS := ["Company", "War Table", "Stronghold", "Tavern"]
 const RESOURCE_ORDER := ["provisions", "timber", "stone", "iron"]
 ## Changes at least this big count up and pop; income ticking along just updates.
 const COUNT_UP_MIN := 5.0
+## Where a counter's click goes.
+const COUNTER_LINKS := {
+	"gold": {"tab": "War Table"}, "provisions": {"tab": "Tavern"}, "timber": {"tab": "Stronghold", "building": "keep"},
+	"stone": {"tab": "Stronghold", "building": "keep"}, "iron": {"tab": "Stronghold", "building": "keep"},
+}
 
 var current_tab := "Company"
 
 var _counters := {}
-var _morale: Label
 var _speed: Label
-var _helper: Label
-var _helper_dot: HBoxContainer
+var _keycap: PanelContainer
+var _key_light: TextureRect
 var _mute: Button
 var _volume: HSlider
 var _tab_buttons := {}
 var _badges := {}
-var _pulse: Tween
-var _pulsing := ""
 
 
 func _ready() -> void:
@@ -36,13 +41,9 @@ func _ready() -> void:
 	row.add_theme_constant_override("separation", 8)
 	margin.add_child(row)
 
-	_add_counter(row, "gold", Tiles.COIN, UiKit.LARGE, Tiles.GOLD, 72)
+	_add_counter(row, "gold", Tiles.COIN, UiKit.LARGE, Tiles.GOLD, 64)
 	for key in RESOURCE_ORDER:
 		_add_counter(row, key, Tiles.RESOURCE_ICONS[key], UiKit.BODY, Tiles.TEXT, 34)
-	UiKit.tip(_counters.provisions.box, UiKit.TIPS.provisions)
-	_morale = UiKit.label("Wages unpaid!", UiKit.SMALL, Tiles.BAD)
-	UiKit.tip(_morale, "Low morale: fighters fight worse until they are paid and fed. Unpaid for long, someone leaves.")
-	row.add_child(_morale)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -51,7 +52,7 @@ func _ready() -> void:
 	var group := ButtonGroup.new()
 	for tab in TABS:
 		var b := UiKit.toggle(tab, group, func() -> void: _choose(tab))
-		b.custom_minimum_size = Vector2(110, 38)
+		b.custom_minimum_size = Vector2(108, 38)
 		b.size_flags_vertical = SIZE_SHRINK_CENTER
 		b.tooltip_text = "Key %d" % (TABS.find(tab) + 1)
 		row.add_child(b)
@@ -65,11 +66,7 @@ func _ready() -> void:
 	_speed = UiKit.label("", UiKit.SMALL, Tiles.WARN)
 	UiKit.tip(_speed, "Test speed. Press F8 to change.")
 	row.add_child(_speed)
-	_helper_dot = HBoxContainer.new()
-	row.add_child(_helper_dot)
-	_helper = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
-	_helper.mouse_filter = MOUSE_FILTER_PASS
-	row.add_child(_helper)
+	row.add_child(_make_keycap())
 	var paste := UiKit.button("Paste item", _on_paste)
 	paste.tooltip_text = "Copy an item in PoE2 with Ctrl+C, then click here. Does the same as %s." % ItemBridge.hotkey
 	paste.size_flags_vertical = SIZE_SHRINK_CENTER
@@ -78,13 +75,15 @@ func _ready() -> void:
 	_mute = UiKit.quiet("", func() -> void:
 		Settings.set_muted(not Settings.muted)
 		Sfx.preview())
+	_mute.add_theme_constant_override("icon_max_width", 18)
+	_mute.custom_minimum_size = Vector2(34, 30)
 	_mute.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(_mute)
 	_volume = HSlider.new()
 	_volume.min_value = 0.0
 	_volume.max_value = 1.0
 	_volume.step = 0.05
-	_volume.custom_minimum_size = Vector2(80, 0)
+	_volume.custom_minimum_size = Vector2(70, 0)
 	_volume.size_flags_vertical = SIZE_SHRINK_CENTER
 	_volume.focus_mode = FOCUS_NONE
 	_volume.tooltip_text = "Volume"
@@ -97,23 +96,41 @@ func _ready() -> void:
 
 	Stronghold.changed.connect(_refresh)
 	ItemBridge.status_changed.connect(_refresh_helper)
+	ItemBridge.item_received.connect(func(_item: Dictionary) -> void: press_keycap())
+	ItemBridge.item_missed.connect(miss_keycap)
 	Settings.sound_changed.connect(_refresh_sound)
 	_refresh()
 	_refresh_helper()
 
 
 func _add_counter(row: HBoxContainer, key: String, cell: Vector2i, font_size: int, color: Color, width: int) -> void:
-	var holder := HBoxContainer.new()
-	holder.add_theme_constant_override("separation", 6)
-	holder.mouse_filter = MOUSE_FILTER_PASS
-	holder.tooltip_text = key.capitalize()
-	holder.add_child(Tiles.icon_rect(cell, 24 if key == "gold" else 20))
+	var holder := VBoxContainer.new()
+	holder.add_theme_constant_override("separation", 1)
+	holder.mouse_filter = MOUSE_FILTER_STOP
+	holder.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	holder.size_flags_vertical = SIZE_SHRINK_CENTER
+	holder.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			navigate.emit(COUNTER_LINKS[key]))
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 5)
+	line.mouse_filter = MOUSE_FILTER_IGNORE
+	holder.add_child(line)
+	line.add_child(UiKit.icon(cell, 24 if key == "gold" else 20))
 	var amount := UiKit.label("0", font_size, color)
 	amount.custom_minimum_size = Vector2(width, 0)
-	amount.mouse_filter = MOUSE_FILTER_PASS
-	holder.add_child(amount)
+	line.add_child(amount)
+	# Warnings sit right next to the number: a red "!" or an hourglass with the time left.
+	var warn := HBoxContainer.new()
+	warn.add_theme_constant_override("separation", 2)
+	warn.mouse_filter = MOUSE_FILTER_IGNORE
+	line.add_child(warn)
+	var fill: Glyph = null
+	if key != "gold":
+		fill = UiKit.bar(0.0, Tiles.TEXT_DIM, 54.0, 3.0)
+		holder.add_child(fill)
 	row.add_child(holder)
-	_counters[key] = {"box": holder, "label": amount, "shown": _amount(key), "counting": false}
+	_counters[key] = {"box": holder, "label": amount, "warn": warn, "bar": fill, "shown": _amount(key), "counting": false, "state": ""}
 
 
 func _amount(key: String) -> float:
@@ -140,14 +157,6 @@ func _process(_delta: float) -> void:
 		else:
 			counter.shown = target
 		counter.label.text = UiKit.short(counter.shown)
-		if key != "gold":
-			# Only restyle when it changes: a theme override every frame would redraw every frame.
-			var full := target >= StrongholdRules.storage(Stronghold.state)
-			if counter.get("full", false) != full:
-				counter.full = full
-				counter.label.add_theme_color_override("font_color", Tiles.WARN if full else Tiles.TEXT)
-	_morale.visible = Stronghold.low_morale()
-	_morale.text = "Hungry!" if Stronghold.state.hungry else "Wages unpaid!"
 	_speed.text = "x%d" % Stronghold.time_scale if Stronghold.time_scale > 1.0 else ""
 
 
@@ -159,56 +168,101 @@ func select(tab: String) -> void:
 	_choose(tab)
 
 
-## Points at a tab with a soft pulse while it holds the next first step. "" stops it.
-func point_at(tab: String) -> void:
-	if tab == _pulsing:
-		return
-	if _pulse != null:
-		_pulse.kill()
-	if _tab_buttons.has(_pulsing):
-		_tab_buttons[_pulsing].modulate = Color.WHITE
-	_pulsing = ""
-	if _tab_buttons.has(tab) and tab != current_tab:
-		_pulsing = tab
-		_pulse = UiKit.pulse(_tab_buttons[tab])
+## Where a tab button is on screen, for the guide's beacon.
+func tab_rect(tab: String) -> Rect2:
+	return _tab_buttons[tab].get_global_rect() if _tab_buttons.has(tab) else Rect2()
+
+
+## Where the Ctrl+B key is on screen, for the guide's first step.
+func keycap_rect() -> Rect2:
+	return _keycap.get_global_rect()
 
 
 func _choose(tab: String) -> void:
 	current_tab = tab
-	if tab == _pulsing:
-		point_at("")
 	tab_selected.emit(tab)
 
 
 func _refresh() -> void:
-	var income := StrongholdRules.gold_per_minute(Stronghold.state) * 60.0
+	var state: Dictionary = Stronghold.state
+	var income := StrongholdRules.gold_per_minute(state) * 60.0
 	var wages := Stronghold.wages_per_hour()
 	var tip := "Gold\nIncome %d per hour, wages %d per hour." % [income, wages]
 	var hours := Stronghold.gold_hours_left()
 	if hours < INF:
 		tip += "\nAt this rate your gold lasts %s. Raids bring more." % UiKit.duration(hours * 3600.0)
-	_counters.gold.box.tooltip_text = tip
-	var made := StrongholdRules.production_per_hour(Stronghold.state)
-	var cap := StrongholdRules.storage(Stronghold.state)
+	var gold_state := ""
+	if float(state.unpaid) > 0.5:
+		gold_state = "bad"
+		tip += "\n\nWages unpaid! Fighters fight worse until they are paid, and may leave. Raid or sell items for gold."
+	elif hours < 1.0:
+		gold_state = "time:%d" % roundi(hours * 3600.0)
+	_set_counter(_counters.gold, tip + "\n\nClick to go raiding.", gold_state, -1.0)
+
+	var made := StrongholdRules.production_per_hour(state)
+	var cap := StrongholdRules.storage(state)
 	for key in RESOURCE_ORDER:
-		var line := "%s: %d of %d (the keep's storage)" % [key.capitalize(), int(Stronghold.state.resources.get(key, 0)), cap]
+		var have := int(state.resources.get(key, 0))
+		var line := "%s: %d of %d (the keep's storage)" % [key.capitalize(), have, cap]
 		if made.get(key, 0.0) > 0.0:
 			line += "\n+%d per hour from the stronghold" % roundi(made[key])
+		var warn := ""
 		if key == "provisions":
-			line += "\nFighters at home eat %s per hour. Raids pack some." % str(Stronghold.food_per_hour())
-		_counters[key].box.tooltip_text = line
+			var eat := Stronghold.food_per_hour()
+			var net: float = eat - float(made.get("provisions", 0.0))
+			line += "\nFighters at home eat %s per hour. Raids pack some." % str(eat)
+			if state.hungry:
+				warn = "bad"
+				line += "\n\nNo food! Hungry fighters fight worse. Build a farm or buy provisions at the tavern kitchen."
+			elif net > 0.0 and have < net:
+				warn = "time:%d" % roundi(have / net * 3600.0)
+			line += "\n\nClick for the tavern kitchen."
+		elif have >= cap:
+			line += "\n\nFull: nothing more fits until you spend some or upgrade the keep."
+		_set_counter(_counters[key], line, warn, float(have) / maxf(float(cap), 1.0))
 	var counts := StatusStrip.tab_counts()
 	for tab in TABS:
-		_set_badge(tab, int(counts.get(tab, 0)))
+		var slot: Dictionary = counts.get(tab, {})
+		_set_badge(tab, int(slot.get("count", 0)), bool(slot.get("bad", false)))
 
 
-func _set_badge(tab: String, count: int) -> void:
+## Puts a counter's tooltip, warning and storage bar in place. Only rebuilds the warning when it changed.
+func _set_counter(counter: Dictionary, tip: String, warn: String, fill: float) -> void:
+	counter.box.tooltip_text = tip
+	if counter.bar != null:
+		var full := fill >= 1.0
+		var bar: Glyph = counter.bar
+		bar.set_param("fill", fill)
+		bar.set_param("color", Tiles.WARN if full or warn != "" else Tiles.TEXT_DIM)
+		bar.set_param("tick", full)
+		var color := Tiles.WARN if full else Tiles.TEXT
+		if counter.get("color", Color.BLACK) != color:
+			counter.color = color
+			counter.label.add_theme_color_override("font_color", color)
+	if warn == counter.state:
+		return
+	counter.state = warn
+	UiKit.clear(counter.warn)
+	if warn == "bad":
+		var mark := UiKit.label("!", UiKit.LARGE, Tiles.BAD)
+		counter.warn.add_child(mark)
+		(func() -> void: UiKit.pop(mark, 1.4)).call_deferred()
+	elif warn.begins_with("time:"):
+		counter.warn.add_child(UiKit.icon_text(Tiles.TIME, UiKit.duration(float(warn.trim_prefix("time:"))), Tiles.WARN, 14,
+			UiKit.SMALL, "", Tiles.WARN))
+
+
+func _set_badge(tab: String, count: int, bad: bool) -> void:
+	var key := "%d|%s" % [count, bad]
+	if _badges.has(tab) and _badges[tab].get_meta("key", "") == key:
+		return
 	if _badges.has(tab):
 		_badges[tab].queue_free()
 		_badges.erase(tab)
-	if count <= 0:
+	if count <= 0 and not bad:
 		return
-	var badge := UiKit.badge(count)
+	var badge := UiKit.badge(count, "bad" if bad else "gold")
+	badge.set_meta("key", key)
 	badge.set_anchors_preset(PRESET_TOP_RIGHT)
 	badge.offset_left = -16
 	badge.offset_right = 4
@@ -219,27 +273,71 @@ func _set_badge(tab: String, count: int) -> void:
 	_badges[tab] = badge
 
 
+# --- The Ctrl+B key ------------------------------------------------------------
+
+## A keycap with a light: green ring = ready, hourglass = starting, warning sign = not running.
+func _make_keycap() -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	row.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.mouse_filter = MOUSE_FILTER_PASS
+	_keycap = PanelContainer.new()
+	var style := UiKit.box(Tiles.BUTTON, 5, 0)
+	style.border_color = Tiles.BUTTON_SELECTED
+	style.border_width_bottom = 4
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	_keycap.add_theme_stylebox_override("panel", style)
+	_keycap.mouse_filter = MOUSE_FILTER_IGNORE
+	_keycap.add_child(UiKit.label(ItemBridge.hotkey, UiKit.SMALL, Tiles.TEXT))
+	row.add_child(_keycap)
+	_key_light = UiKit.icon(Tiles.HOTKEY_READY, 16)
+	row.add_child(_key_light)
+	return row
+
+
+## The key presses down with the sound, so the player sees the game heard Ctrl+B.
+func press_keycap() -> void:
+	if not _keycap.is_inside_tree():
+		return
+	_keycap.offset_transform_enabled = true
+	_keycap.offset_transform_position = Vector2(0, 3)
+	var tween := _keycap.create_tween()
+	tween.tween_property(_keycap, "offset_transform_position", Vector2.ZERO, 0.18).set_delay(0.08)
+
+
+## Nothing was copied: the key blinks orange once.
+func miss_keycap() -> void:
+	if not _keycap.is_inside_tree():
+		return
+	_keycap.modulate = Tiles.WARN
+	var tween := _keycap.create_tween()
+	tween.tween_property(_keycap, "modulate", Color.WHITE, 0.6)
+
+
 func _refresh_helper() -> void:
-	UiKit.clear(_helper_dot)
-	var color := Tiles.TEXT_DIM
+	var row: Control = _keycap.get_parent()
 	if not ItemBridge.last_error.is_empty():
-		_helper.text = "%s off" % ItemBridge.hotkey
-		_helper.tooltip_text = "%s\n\nCopy items with Ctrl+C in PoE2 and use Paste item instead." % ItemBridge.last_error
-		color = Tiles.WARN
+		_key_light.texture = Tiles.texture(Tiles.WARNING)
+		_key_light.modulate = Color.WHITE
+		row.tooltip_text = "%s is off.\n%s\n\nCopy items with Ctrl+C in PoE2 and use Paste item instead." % [
+			ItemBridge.hotkey, ItemBridge.last_error]
 	elif not ItemBridge.helper_running:
-		_helper.text = "%s starting" % ItemBridge.hotkey
-		_helper.tooltip_text = "The hotkey helper is starting."
+		_key_light.texture = Tiles.texture(Tiles.TIME)
+		_key_light.modulate = Tiles.TEXT_DIM
+		row.tooltip_text = "The %s helper is starting." % ItemBridge.hotkey
 	else:
-		_helper.text = "%s ready" % ItemBridge.hotkey
-		_helper.tooltip_text = "Hover an item in PoE2 and press %s. It works while PoE2 is the active window." % ItemBridge.hotkey
-		color = Tiles.GOOD
-	_helper.add_theme_color_override("font_color", color)
-	_helper_dot.add_child(UiKit.dot(color, 8))
+		_key_light.texture = Tiles.texture(Tiles.HOTKEY_READY)
+		_key_light.modulate = Color.WHITE
+		row.tooltip_text = "%s is ready: hover an item in PoE2 and press it. It works while PoE2 is the active window." % ItemBridge.hotkey
 
 
 func _refresh_sound() -> void:
-	_mute.text = "Sound off" if Settings.muted else "Sound"
-	_mute.tooltip_text = "Click to turn sounds on." if Settings.muted else "Click to mute. Sounds play when an item arrives, a warband is back, or someone levels up."
+	_mute.icon = Tiles.texture(Tiles.SOUND_OFF if Settings.muted else Tiles.SOUND_ON)
+	_mute.tooltip_text = "Sound is off. Click to turn it on." if Settings.muted \
+		else "Click to mute. Sounds play when an item arrives, a warband is back, or someone levels up."
 	_volume.set_value_no_signal(0.0 if Settings.muted else Settings.volume)
 
 

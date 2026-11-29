@@ -7,10 +7,25 @@ const HOST_GROUP := "modal_host"
 
 
 ## Asks before something that cannot be undone. on_ok runs only if the player agrees.
-static func ask(from: Node, title: String, text: String, ok_text: String, on_ok: Callable) -> Modal:
+## give and get_back ([[cell, text], ...]) show the trade as icons ("[item] > [iron] 12"); the sentence then
+## shrinks to one dim line under it.
+static func ask(from: Node, title: String, text: String, ok_text: String, on_ok: Callable, give: Array = [],
+		get_back: Array = []) -> Modal:
 	var modal := Modal.new()
-	var body := UiKit.label(text, UiKit.BODY)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var body: Control
+	if give.is_empty() and get_back.is_empty():
+		var l := UiKit.label(text, UiKit.BODY)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body = l
+	else:
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 10)
+		column.add_child(UiKit.trade_row(give, get_back))
+		var l := UiKit.label(text, UiKit.SMALL, Tiles.TEXT_DIM)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		column.add_child(l)
+		body = column
 	var cancel := UiKit.button("Cancel", modal.close)
 	var ok := UiKit.danger(ok_text, func() -> void:
 		modal.close()

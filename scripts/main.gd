@@ -14,6 +14,7 @@ var _tavern: TavernScreen
 var _stronghold: StrongholdScreen
 var _news: NewsBar
 var _feed: NewsFeed
+var _beacon: Beacon
 var _screens := {}
 
 
@@ -55,9 +56,15 @@ func _ready() -> void:
 	_feed = NewsFeed.new()
 	_feed.bar = _news
 	add_child(_feed)
+	# The guide's brackets go on top of everything, but never take a click.
+	_beacon = Beacon.new()
+	_beacon.provider = _guide_rect
+	add_child(_beacon)
 
 	_top.tab_selected.connect(_on_tab)
 	_strip.navigate.connect(go)
+	_top.navigate.connect(go)
+	Stronghold.changed.connect(func() -> void: _beacon.update.call_deferred())
 	_strip.guide_changed.connect(_on_guide)
 	_news.navigate.connect(go)
 	_news.feed_requested.connect(_feed.toggle)
@@ -111,14 +118,33 @@ func _on_tab(tab: String) -> void:
 		_screens[screen_name].visible = screen_name == tab
 	if tab == "War Table" and Stronghold.state.reports.any(func(r: Dictionary) -> bool: return not r.read):
 		_war.show_reports()
+	if _beacon != null:
+		_beacon.update.call_deferred()
 
 
-## Points at the tab of the current first step. Goals stay calm.
-func _on_guide(guide: Dictionary) -> void:
-	if guide.get("kind", "") == "step":
-		_top.point_at(guide.link.tab)
-	else:
-		_top.point_at("")
+func _on_guide(_guide: Dictionary) -> void:
+	_beacon.update.call_deferred()
+
+
+## Where the guide's beacon goes: the exact control for the current first step. Its tab first, then the
+## control once the tab is open. Goals stay calm: the strip names them, nothing blinks.
+func _guide_rect() -> Rect2:
+	var guide: Dictionary = _strip.guide
+	if Settings.guide_hidden or guide.get("kind", "") != "step" or _feed.visible:
+		return Rect2()
+	for child in get_children():
+		if child is Modal:
+			return Rect2()
+	if guide.id == "item":
+		return _top.keycap_rect()
+	var tab: String = guide.link.tab
+	if guide.id == "report" and _top.current_tab != tab:
+		var chip := _strip.chip_rect("reports")
+		if chip.has_area():
+			return chip
+	if _top.current_tab != tab:
+		return _top.tab_rect(tab)
+	return _screens[tab].guide_rect(guide.id)
 
 
 func _on_item_arrived(event: Dictionary) -> void:

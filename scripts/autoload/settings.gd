@@ -12,6 +12,9 @@ var muted := false
 var guide_hidden := false
 ## The newest news entry this player has seen. Everything newer counts as unread.
 var news_seen_id := 0
+## Status chip kinds this player has clicked once. Until then a chip says its word ("reports 2"), after that
+## the icon and the number are enough.
+var learned_chips := {}
 
 var _file := ConfigFile.new()
 
@@ -22,6 +25,8 @@ func _ready() -> void:
 		muted = bool(_file.get_value("sound", "muted", false))
 		guide_hidden = bool(_file.get_value("ui", "guide_hidden", false))
 		news_seen_id = int(_file.get_value("ui", "news_seen_id", 0))
+		for chip_id in _file.get_value("ui", "learned_chips", []):
+			learned_chips[str(chip_id)] = true
 	_place_window.call_deferred()
 
 
@@ -50,6 +55,13 @@ func set_guide_hidden(value: bool) -> void:
 	save()
 
 
+func learn_chip(chip_id: String) -> void:
+	if learned_chips.has(chip_id):
+		return
+	learned_chips[chip_id] = true
+	save()
+
+
 func mark_news_seen(news_id: int) -> void:
 	if news_id > news_seen_id:
 		news_seen_id = news_id
@@ -63,6 +75,7 @@ func save() -> void:
 	_file.set_value("sound", "muted", muted)
 	_file.set_value("ui", "guide_hidden", guide_hidden)
 	_file.set_value("ui", "news_seen_id", news_seen_id)
+	_file.set_value("ui", "learned_chips", learned_chips.keys())
 	if _window_managed():
 		var window := get_window()
 		_file.set_value("window", "screen", window.current_screen)

@@ -14,6 +14,13 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   `danger_skulls`, `cost_chip`, `cost_row`, `portrait`, `token`, `ghost`, `trade_row`, `rich_button`,
   `risk_button`. C1, D1 and K1 are in. The layout probe is in `tests/screenshot.gd` (`-- --check`).
   Jewels and the Vaal orb keep sharing (34,10): jewels are rare in our loot and live in the armory, orbs in the stash.
+- **Wave 2 done:** F1 to F6, F8 to F10, and B1, B11, B12, B15. The strip is pills and counted chips
+  (`attention()` entries carry `icon` and `word`; perks are one entry), the guide is pips, an icon and a short
+  line (`GuideRules` steps and goals have `short` and `cell`), the beacon (`Beacon`, screens answer
+  `guide_rect(step id)`) brackets the exact control, news carries icon `parts` (see `Stronghold._news`) and the
+  bar shows the most important news of a burst (`UiKit.headline`), the counters carry storage bars and
+  warnings, the top bar has the Ctrl+B keycap, modals show give > get, and sounds come in families (a new
+  `done_chime.ogg`; bad news rings a low bell). `tests/run_all.sh` now runs the layout check too.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

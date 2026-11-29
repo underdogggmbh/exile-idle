@@ -231,6 +231,20 @@ func _to_map(point: Vector2) -> Vector2:
 	return (point - _offset) / maxf(_scale, 0.01)
 
 
+## Where a map target ("keep", "walls", "plot:3", "p3") is on screen, for the guide's beacon.
+func target_rect(target: String) -> Rect2:
+	var cell := Vector2i(-1, -1)
+	if CORE_CELLS.has(target):
+		cell = CORE_CELLS[target]
+	elif target.begins_with("plot:") or target.begins_with("p"):
+		var index := int(target.trim_prefix("plot:").trim_prefix("p"))
+		if index >= 0 and index < PLOT_CELLS.size():
+			cell = PLOT_CELLS[index]
+	if cell.x < 0 or not is_visible_in_tree():
+		return Rect2()
+	return Rect2(global_position + _offset + Vector2(cell) * CELL * _scale, Vector2(CELL, CELL) * _scale)
+
+
 func _target_at(point: Vector2) -> String:
 	for target in CORE_CELLS:
 		if Rect2(Vector2(CORE_CELLS[target]) * CELL, Vector2(CELL, CELL)).grow(8).has_point(point):

@@ -83,7 +83,31 @@ func _run() -> bool:
 	_save_safety()
 	_stronghold_buildings(by_name)
 	_review_two_fixes(by_name)
+	_show_dont_tell()
 	return true
+
+
+## Review 3 (show, don't tell): the news bar picks the important news of a burst, news carries icon parts
+## that survive a save, and the status strip's entries have icons.
+func _show_dont_tell() -> void:
+	var burst := [{"id": 3, "kind": "item", "at": 100.0}, {"id": 2, "kind": "upgrade", "at": 99.0},
+		{"id": 1, "kind": "item", "at": 98.0}]
+	check("a burst shows its most important news", UiKit.headline(burst, 0).id, 2)
+	check("news already seen does not win", UiKit.headline(burst, 2).id, 3)
+	var old := [{"id": 5, "kind": "item", "at": 500.0}, {"id": 4, "kind": "raid", "at": 100.0}]
+	check("news from long before is not part of the burst", UiKit.headline(old, 0).id, 5)
+
+	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
+	hold.state = hold.new_state()
+	hold.send_run("millbrook", [{"id": hold.state.fighters.keys()[0], "row": "front"}])
+	hold.advance(3600.0)
+	var win: Dictionary = hold.state.news.filter(func(n: Dictionary) -> bool: return n.kind in ["win", "loss"])[0]
+	check("a fight's news has icon parts", win.has("parts"), true)
+	var loaded: Dictionary = hold._normalize(JSON.parse_string(JSON.stringify(hold.state)))
+	var again: Dictionary = loaded.news.filter(func(n: Dictionary) -> bool: return n.id == win.id)[0]
+	check("the parts survive a save", again.get("parts", []).size(), win.parts.size())
+	check("every chip names its icon", hold.attention().all(func(e: Dictionary) -> bool: return e.has("icon") and e.has("word")), true)
+	hold.free()
 
 
 ## Phase 3: plots, construction, workers, storage, the infirmary, captives as workers, building effects.

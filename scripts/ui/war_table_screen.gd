@@ -24,6 +24,9 @@ var _body: VBoxContainer
 ## Under the scroll, always visible: the odds, the trip and Send.
 var _footer: VBoxContainer
 var _scout_label: Label
+## The Send button and the report cards, for the guide's beacon.
+var _send_button: Button
+var _unread_card: Control
 
 
 func _ready() -> void:
@@ -106,6 +109,22 @@ func _ready() -> void:
 	refresh()
 
 
+## Where the guide's beacon goes here: Send for the first raid (Millbrook on the map until it is picked),
+## the first unread report, or the Reports tab.
+func guide_rect(step_id: String) -> Rect2:
+	match step_id:
+		"raid":
+			if _view == "place" and selected == "millbrook" and _send_button != null and is_instance_valid(_send_button):
+				return _send_button.get_global_rect()
+			return _map.place_rect("millbrook")
+		"report":
+			if _view == "reports" and _unread_card != null and is_instance_valid(_unread_card):
+				return _unread_card.get_global_rect()
+			if _view != "reports":
+				return _reports_tab.get_global_rect()
+	return Rect2()
+
+
 func show_reports() -> void:
 	_view = "reports"
 	_open_report = 0
@@ -146,6 +165,8 @@ func refresh() -> void:
 	UiKit.clear(_body)
 	UiKit.clear(_footer)
 	_scout_label = null
+	_send_button = null
+	_unread_card = null
 	if _view == "reports":
 		_build_reports()
 	elif _view == "expeditions":
@@ -329,6 +350,7 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 			_manual = false
 			refresh())
 	send.custom_minimum_size = Vector2(0, 42)
+	_send_button = send
 	send.disabled = not enough_food or full
 	if not enough_food:
 		send.tooltip_text = "Not enough provisions. Buy more at the tavern kitchen."
@@ -490,7 +512,10 @@ func _build_reports() -> void:
 		_body.add_child(UiKit.label("No raids yet. Pick a place on the map and send a warband.", UiKit.BODY, Tiles.TEXT_DIM))
 		return
 	for i in reports.size():
-		_body.add_child(_report_card(reports[i], i == _open_report, i))
+		var card := _report_card(reports[i], i == _open_report, i)
+		_body.add_child(card)
+		if _unread_card == null and not reports[i].read:
+			_unread_card = card
 	Stronghold.mark_reports_read.call_deferred()
 
 

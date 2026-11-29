@@ -28,6 +28,8 @@ var _flagged := {}
 var _roster: VBoxContainer
 var _fighter_box: VBoxContainer
 var _armory_list: VBoxContainer
+## The first green Equip button, for the guide's beacon.
+var _guide_equip: Button
 var _armory_title: Label
 var _filter_buttons := {}
 var _status_label: Label
@@ -48,6 +50,13 @@ func _ready() -> void:
 	if not Stronghold.state.fighters.is_empty():
 		selected = Stronghold.state.fighters.keys()[0]
 	refresh()
+
+
+## Where the guide's beacon goes here: the first green Equip button.
+func guide_rect(step_id: String) -> Rect2:
+	if step_id == "equip" and _guide_equip != null and is_instance_valid(_guide_equip) and _guide_equip.is_visible_in_tree():
+		return _guide_equip.get_global_rect()
+	return Rect2()
 
 
 func select_fighter(fighter_id: String) -> void:
@@ -528,6 +537,7 @@ func _damage_breakdown(stats: Dictionary) -> String:
 
 func _refresh_armory() -> void:
 	UiKit.clear(_armory_list)
+	_guide_equip = null
 	var armory: Dictionary = Stronghold.state.armory
 	var f: Dictionary = Stronghold.state.fighters.get(selected, {})
 	var current := Stronghold.stats_of(selected) if not f.is_empty() else {}
@@ -559,12 +569,31 @@ func _refresh_armory() -> void:
 		title += ": best for %s first" % f.name.split(" ")[0]
 	_armory_title.text = title.to_upper()
 	if rows.is_empty():
-		var hint := "Nothing here yet. Hover an item in PoE2 and press %s. It lands here." % ItemBridge.hotkey
 		if not armory.is_empty():
-			hint = "Nothing here for this filter."
-		var l := UiKit.label(hint, UiKit.BODY, Tiles.TEXT_DIM)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_armory_list.add_child(l)
+			_armory_list.add_child(UiKit.label("Nothing here for this filter.", UiKit.BODY, Tiles.TEXT_DIM))
+			return
+		# An empty armory shows where the first item will land: a dashed slot with the key that fills it.
+		var inside := HBoxContainer.new()
+		inside.add_theme_constant_override("separation", 8)
+		for cell in [Tiles.CLASS_ICONS.Rings, Tiles.CLASS_ICONS["One Hand Swords"], Tiles.CLASS_ICONS.Helmets]:
+			inside.add_child(UiKit.icon(cell, 22, "", Color(1, 1, 1, 0.35)))
+		var key := UiKit.label(ItemBridge.hotkey, UiKit.SMALL, Tiles.TEXT)
+		var cap := PanelContainer.new()
+		var style := UiKit.box(Tiles.BUTTON, 5, 0)
+		style.border_color = Tiles.BUTTON_SELECTED
+		style.border_width_bottom = 4
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+		cap.add_theme_stylebox_override("panel", style)
+		cap.add_child(key)
+		cap.size_flags_vertical = SIZE_SHRINK_CENTER
+		inside.add_child(cap)
+		var lands := UiKit.label("in PoE2: your item lands here", UiKit.BODY, Tiles.TEXT_DIM)
+		lands.size_flags_vertical = SIZE_SHRINK_CENTER
+		inside.add_child(lands)
+		var ghost := UiKit.ghost(Vector2(0, 54), inside)
+		ghost.tooltip_text = "Hover an item in PoE2 and press %s. It lands here." % ItemBridge.hotkey
+		_armory_list.add_child(ghost)
 		return
 	for row in rows:
 		var card := _armory_row(row)
@@ -627,6 +656,8 @@ func _armory_row(row: Dictionary) -> Control:
 		var equip := UiKit.primary("Equip", func() -> void: Stronghold.equip(selected, item.id, fit.slot)) if gain \
 			else UiKit.button("Equip", func() -> void: Stronghold.equip(selected, item.id, fit.slot))
 		equip.size_flags_vertical = SIZE_SHRINK_CENTER
+		if gain and _guide_equip == null:
+			_guide_equip = equip
 		if row.owner != "":
 			equip.tooltip_text = "Takes it from %s." % Stronghold.state.fighters[row.owner].name.split(" ")[0]
 		line.add_child(equip)
@@ -643,7 +674,7 @@ func _armory_row(row: Dictionary) -> Control:
 func _sell(item: Dictionary, price: int) -> void:
 	if item.get("rarity", "") == "Unique":
 		Modal.ask(self, "Sell %s?" % item.name, "Uniques are rare. You get %d gold for it." % price, "Sell",
-			func() -> void: Stronghold.sell(item.id))
+			func() -> void: Stronghold.sell(item.id), [[Tiles.item_icon(item), ""]], [[Tiles.COIN, "+%d" % price]])
 	else:
 		Stronghold.sell(item.id)
 

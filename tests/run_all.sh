@@ -18,4 +18,16 @@ for suite in test_item_parser test_fighters test_stronghold test_war test_forge 
 	fi
 	rm -f "$log"
 done
+# The layout check: the screenshot walk, headless, fails if anything reaches past the 1280 px the game is laid out in.
+log="$(mktemp)"
+timeout -s KILL 300 "$GODOT" --headless --path . -s res://tests/screenshot.gd -- --check >"$log" 2>&1
+code=$?
+if [ $code -ne 0 ] || grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
+	echo "FAIL layout (exit $code)"
+	grep -E "PAST THE EDGE|SCRIPT ERROR|Parse Error" "$log" | head -20
+	status=1
+else
+	echo "ok   layout"
+fi
+rm -f "$log"
 exit $status

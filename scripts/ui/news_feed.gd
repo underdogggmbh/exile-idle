@@ -27,6 +27,8 @@ func _ready() -> void:
 	panel.offset_right = -12
 	panel.offset_top = -500
 	panel.offset_bottom = -46
+	# If the rows need more room, the panel grows to the left, never past the screen's right edge.
+	panel.grow_horizontal = GROW_DIRECTION_BEGIN
 	var style := UiKit.box(Tiles.PANEL, 8, 14)
 	style.border_color = Tiles.BUTTON_HOVER
 	style.set_border_width_all(1)
@@ -92,7 +94,7 @@ func _row(entry: Dictionary) -> Control:
 	var card := UiKit.panel(Tiles.PANEL_LIGHT if unread else Tiles.PANEL, 8)
 	card.mouse_filter = MOUSE_FILTER_STOP
 	card.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	card.tooltip_text = "Click to go there."
+	card.tooltip_text = str(entry.text) + "\n\nClick to go there."
 	card.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			close()
@@ -105,9 +107,18 @@ func _row(entry: Dictionary) -> Control:
 	text.size_flags_horizontal = SIZE_EXPAND_FILL
 	text.add_theme_constant_override("separation", 0)
 	row.add_child(text)
-	var line := UiKit.label(entry.text, UiKit.BODY, Tiles.TEXT if unread else Tiles.TEXT_DIM)
-	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	text.add_child(line)
+	# Icons and numbers when the news has them; the full sentence is the tooltip. Older news without parts
+	# keeps its sentence.
+	var parts: Array = entry.get("parts", [])
+	if parts.is_empty():
+		var line := UiKit.label(entry.text, UiKit.BODY, Tiles.TEXT if unread else Tiles.TEXT_DIM)
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.add_child(line)
+	else:
+		var icons := NewsBar.parts_row(parts, UiKit.BODY, true)
+		if not unread:
+			icons.modulate = Color(1, 1, 1, 0.7)
+		text.add_child(icons)
 	text.add_child(UiKit.label(NewsBar._age_text(entry) + ("   new" if unread else ""), UiKit.SMALL, Tiles.GOLD if unread else Tiles.TEXT_DIM))
 	var action: Dictionary = entry.get("action", {})
 	if not action.is_empty() and NewsBar.action_possible(action):

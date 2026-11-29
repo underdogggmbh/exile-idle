@@ -9,6 +9,8 @@ var _cards: GridContainer
 var _beds: Label
 var _refresh_label: Label
 var _ticker := Timer.new()
+## The green Hire button, for the guide's beacon.
+var _guide_hire: Button
 
 
 func _ready() -> void:
@@ -56,6 +58,7 @@ func _ready() -> void:
 
 func refresh() -> void:
 	_tick()
+	_guide_hire = null
 	UiKit.clear(_cards)
 	var pool: Array = Stronghold.state.tavern.pool
 	if pool.is_empty():
@@ -71,6 +74,12 @@ func refresh() -> void:
 				best_power = power
 	for i in pool.size():
 		_cards.add_child(_card(pool[i], i, i == best))
+
+
+func guide_rect(step_id: String) -> Rect2:
+	if step_id == "hire" and _guide_hire != null and is_instance_valid(_guide_hire) and _guide_hire.is_visible_in_tree():
+		return _guide_hire.get_global_rect()
+	return Rect2()
 
 
 func _tick() -> void:
@@ -143,4 +152,6 @@ func _card(recruit: Dictionary, index: int, main: bool) -> Control:
 		hire.disabled = true
 		hire.tooltip_text = "Not enough gold yet. Raids bring gold."
 	foot.add_child(hire)
+	if main:
+		_guide_hire = hire
 	return card

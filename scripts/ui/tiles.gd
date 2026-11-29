@@ -177,6 +177,16 @@ const ORB_ICONS := {
 	"vaal": Vector2i(34, 10), "essence": Vector2i(46, 13),
 }
 
+## Icons by name, for things that are saved (news) or built from data. named() also knows the resources.
+const NAMED := {
+	"time": TIME, "waiting": WAITING, "level_up": LEVEL_UP, "upgrade": UPGRADE, "better": BETTER, "worse": WORSE,
+	"same": SAME, "locked": LOCKED, "no_fit": NO_FIT, "plus": PLUS, "danger": DANGER, "fight": FIGHT, "won": WON,
+	"lost": LOST, "warning": WARNING, "wounded": WOUNDED, "healing": HEALING, "bed": BED, "warband": WARBAND,
+	"worker": WORKER, "builder": BUILDER, "loot": LOOT, "report": REPORT, "war_table": WAR_TABLE, "tavern": TAVERN,
+	"library": LIBRARY, "waystone": WAYSTONE, "flask": FLASK, "shield": SHIELD, "keep": KEEP, "ready": SWORD,
+	"person": PERSON, "coin": COIN, "unknown": UNKNOWN, "life": Vector2i(39, 10), "scout": Vector2i(37, 11),
+}
+
 static var _atlas_cache := {}
 
 
@@ -201,6 +211,17 @@ static func texture(cell: Vector2i) -> AtlasTexture:
 		atlas.region = region(cell)
 		_atlas_cache[cell] = atlas
 	return _atlas_cache[cell]
+
+
+## An icon by name: NAMED, a resource ("gold", "timber"...), an orb id, or "?".
+static func named(icon_name: String) -> Vector2i:
+	if NAMED.has(icon_name):
+		return NAMED[icon_name]
+	if RESOURCE_ICONS.has(icon_name):
+		return RESOURCE_ICONS[icon_name]
+	if ORB_ICONS.has(icon_name):
+		return ORB_ICONS[icon_name]
+	return UNKNOWN
 
 
 static func portrait_cell(background: String) -> Vector2i:

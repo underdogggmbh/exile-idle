@@ -27,6 +27,8 @@ var _market_hour := -1
 var _raid_label: Label
 var _market_lots := 1
 var _skill_fighter := ""
+## The Build button the guide points at, when the build list is open.
+var _guide_button: Button
 var _cutting := ""
 
 
@@ -71,6 +73,19 @@ func select(target: String) -> void:
 	refresh()
 
 
+## Where the guide's beacon goes on this screen: the green Build button when the build list is open, else
+## the first empty plot on the map.
+func guide_rect(step_id: String) -> Rect2:
+	if step_id != "build":
+		return Rect2()
+	if _guide_button != null and is_instance_valid(_guide_button) and _guide_button.is_visible_in_tree():
+		return _guide_button.get_global_rect()
+	for plot in StrongholdRules.plots(Stronghold.state):
+		if not Stronghold.state.buildings.has("p%d" % plot):
+			return _map.target_rect("plot:%d" % plot)
+	return Rect2()
+
+
 ## For the guide: opens the first empty plot, so the build list is right there.
 func select_empty_plot() -> void:
 	for plot in StrongholdRules.plots(Stronghold.state):
@@ -85,6 +100,7 @@ func refresh() -> void:
 		selected = ""
 	_map.selected = selected
 	_map.queue_redraw()
+	_guide_button = null
 	UiKit.clear(_body)
 	_countdowns.clear()
 	_market_label = null
@@ -266,6 +282,8 @@ func _build_card(plot: int, kind: String, main: bool = false) -> Control:
 		if Stronghold.build(plot, kind).get("ok", false):
 			select("p%d" % plot)
 	var build := UiKit.primary("Build", on_build) if main else UiKit.button("Build", on_build)
+	if main:
+		_guide_button = build
 	build.disabled = problem != ""
 	build.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(build)
@@ -345,14 +363,19 @@ func _building(building_id: String) -> void:
 	if int(b.plot) >= 0 and b.build.is_empty():
 		var name_lower := StrongholdRules.building_name(b.kind).to_lower()
 		var back := PackedStringArray()
+		var refund: Array = []
 		var first_cost := StrongholdRules.cost(b.kind, 1)
 		for key in first_cost:
 			if int(first_cost[key] / 2) > 0:
 				back.append("%d %s" % [int(first_cost[key] / 2), key])
+				refund.append([Tiles.RESOURCE_ICONS[key], "+%d" % int(first_cost[key] / 2)])
+		if int(b.get("workers", 0)) > 0:
+			refund.append([Tiles.WORKER, "+%d" % int(b.workers)])
 		var tear := UiKit.danger("Tear down", func() -> void:
 			Modal.ask(self, "Tear down the %s?" % name_lower,
 				"The plot becomes free and its workers come back. You get back %s (half of what it first cost)." % ", ".join(back),
-				"Tear down", func() -> void: Stronghold.demolish(building_id)))
+				"Tear down", func() -> void: Stronghold.demolish(building_id),
+				[[StrongholdRules.icon(b.kind, int(b.level)), StrongholdRules.building_name(b.kind)]], refund))
 		tear.size_flags_horizontal = SIZE_SHRINK_END
 		_body.add_child(tear)
 
@@ -930,7 +953,7 @@ func _salvage_section(forge_level: int) -> void:
 		var button := UiKit.quiet("Salvage +%d iron" % iron, func() -> void:
 			if item.get("rarity", "") in ["Rare", "Unique"]:
 				Modal.ask(self, "Salvage %s?" % item.name, "It breaks down into %d iron. This cannot be undone." % iron, "Salvage",
-					func() -> void: Stronghold.salvage(item.id))
+					func() -> void: Stronghold.salvage(item.id), [[Tiles.item_icon(item), ""]], [[Tiles.IRON, "+%d" % iron]])
 			else:
 				Stronghold.salvage(item.id))
 		button.size_flags_vertical = SIZE_SHRINK_CENTER

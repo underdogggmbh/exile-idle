@@ -521,6 +521,31 @@ static func trade_row(give: Array, get_back: Array) -> HBoxContainer:
 	return row
 
 
+## Which news wins the bar when several arrive together (a burst of Ctrl+B): the most important one shows.
+const NEWS_PRIORITY := {
+	"raid": 6, "bad": 5, "loss": 5, "win": 4, "level": 3, "keep": 3, "upgrade": 3, "built": 2, "raid_safe": 2,
+	"healed": 1, "scouts": 1, "item": 1, "info": 0,
+}
+## News this close together (game seconds) counts as one burst.
+const BURST_SECONDS := 60.0
+
+
+## The news the bar shows: of the unseen news in the latest burst, the most important one; else the newest.
+static func headline(news: Array, seen_id: int) -> Dictionary:
+	if news.is_empty():
+		return {}
+	var best: Dictionary = news[0]
+	var newest_at := float(news[0].at)
+	for entry in news:
+		if float(entry.at) < newest_at - BURST_SECONDS:
+			break
+		if int(entry.id) <= seen_id:
+			continue
+		if int(NEWS_PRIORITY.get(entry.kind, 0)) > int(NEWS_PRIORITY.get(best.kind, 0)):
+			best = entry
+	return best
+
+
 static func clear(node: Node) -> void:
 	for child in node.get_children():
 		node.remove_child(child)

@@ -13,11 +13,17 @@ const SOUNDS := {
 	"level": ["res://assets/kenney/music-jingles/jingles_STEEL10.ogg", -6.0, 3],
 	"loss": ["res://assets/kenney/music-jingles/jingles_PIZZA01.ogg", -6.0, 4],
 	"win": ["res://assets/kenney/music-jingles/jingles_PIZZA02.ogg", -5.0, 4],
+	# Something finished (a building, scouts, a healed fighter): a short soft two-note chime.
+	"done": ["res://assets/sounds/done_chime.ogg", -8.0, 2],
+	# Bad news that needs you (hunger, a fighter left, a skill stopped): the raid bell, lower and quieter.
+	"bad": ["res://assets/sounds/raid_warning.ogg", -7.0, 4, 0.72],
 }
 ## Which news kinds make a sound.
+## Families: an item answer (item, upgrade), something finished (done), a fight (win, loss), growth (level),
+## danger (warn for raiders, bad for other trouble). Each has a visual twin on screen.
 const NEWS_SOUNDS := {
-	"item": "item", "upgrade": "upgrade", "level": "level", "win": "win", "loss": "loss", "built": "upgrade", "keep": "level",
-	"raid": "warn",
+	"item": "item", "upgrade": "upgrade", "level": "level", "win": "win", "loss": "loss", "built": "done", "keep": "level",
+	"raid": "warn", "healed": "done", "scouts": "done", "bad": "bad",
 }
 ## After a sound, others wait this long, so a burst of news is one sound, not a pile.
 const QUIET_AFTER := 1.2
