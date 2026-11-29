@@ -203,7 +203,15 @@ suggestion above:
   does 40% less. Every library button shows the power change.
 - **52** The library chip shows only what would make someone stronger, gem arrivals get a one-click news
   action, and links open the library on the right fighter.
-- From P3, **69** is partly done ("fights", "increased"). The rest of P3 (54 to 72) is still open.
+- P3 (54 to 72) is done too, in a polish pass the same day. Notes:
+  - **59** Each fight rolls every enemy 20% stronger or weaker, so odds are graded (Fair and Risky show
+    up), and the Ashen Marches are one tier harder (7 to 11). With the sample items: Cinder Mill 100%,
+    The Ash Road 20%, Charnel Pits 5%, the rest 0%.
+  - **66** Raiders come at least one tier under the strongest place you have taken.
+  - **67** The late-warband warning shows only when the walls would not hold without that warband.
+  - **71** Attacks have their own sound, two soft falling bells made for the game (assets/sounds). Listen
+    to it at home: it was tuned by measuring, not by ear.
+  - **72** is covered by the power change on every library button (47).
 
 Verdicts in short:
 - **Phase 3 (stronghold):** sound structure, every UI change goes through `apply()`, all suites pass. Two bugs

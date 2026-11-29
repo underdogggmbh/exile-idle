@@ -179,7 +179,7 @@ If something has to give, raids and the library go last.
   gear into iron, one click for everything spare (flasks stay as medicine). Currency of the same name
   stacks in the stash. The market trades lots of 10 at prices that swing every hour (cheap / dear) and
   pays more for sold items. The trophy hall puts uniques on display (bonus by item kind) and hangs the
-  banner of every castle taken; both help every fighter. Regions 2 and 3: the Ashen Marches (tier 6 to 10,
+  banner of every castle taken; both help every fighter. Regions 2 and 3: the Ashen Marches (tier 7 to 11,
   opens with war table 2 and Redcliff taken) and the Frostspire Peaks (tier 10 to 14, war table 3 and
   Blackfort), with new enemies and region tabs on the war table. Waystones become one-time expeditions
   (war table 2): tier 4 + 60% of the waystone tier, pack size and rarity mods add loot, monster mods and
@@ -202,6 +202,9 @@ If something has to give, raids and the library go last.
   offer Pay only when they may fall; the tribute is 40% of what losing would cost. Currency stacks count only
   their growth. Spells need a caster weapon for full damage. The market trades 10 to 100 per click without
   profit loops. A drill master at the barracks is the late gold sink.
+- Polish pass (Nov 29): fights roll each enemy 20% stronger or weaker, so odds are graded instead of 0 or
+  100%. The Marches moved up one tier. Raiders come at least one tier under your strongest taken place.
+  Attacks have their own warning sound. Guide goals for a first orb, the market and the trophy hall.
 
 ## Parked ideas
 

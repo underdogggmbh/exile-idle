@@ -110,6 +110,9 @@ Always wrap headless runs in `timeout`. Test files extend `tests/test_base.gd` a
   or hard flashes. One green `primary` button per screen. Never show color alone: add a word or icon.
 - During the LAN weekend never reset saves: every `SAVE_VERSION` bump migrates in `_normalize`.
 - Sounds: Kenney Interface Sounds and Music Jingles (CC0), curated copies in `assets/kenney/`. Short, quiet, no loops.
+  `assets/sounds/` holds sounds made for the game (the raid warning bells), also CC0.
+- Combat rolls each enemy 20% stronger or weaker per fight (`Combat.ENEMY_SPREAD`), so tests that need a sure
+  win or loss should use a clear tier gap.
 - Commit in small steps and push to `main`; the user pulls with GitHub Desktop.
 
 ## Gamedev skills
