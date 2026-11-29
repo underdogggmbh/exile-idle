@@ -33,8 +33,19 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   healing, raids, scouting, tavern and plunder recovery; `catch_up()` replays time the game was closed.
   Tests drive time with `advance()`; F8 in the game speeds it up.
 - `scripts/stronghold/stronghold_rules.gd`: stronghold numbers (being reworked in phase 3).
-- `scripts/ui/`: screens built in code (no big .tscn files). `UiKit` and `Tiles` hold shared helpers, colors and
-  1-Bit Pack tile coordinates.
+  `guide_rules.gd`: the five first steps, then goals across the map, read from state.
+- News: everything worth hearing about goes through `Stronghold._news(text, kind, link, action)` into
+  `state.news`, never a passing toast. `link` says where clicking goes (`{"tab", "fighter", "location",
+  "reports"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
+  `Stronghold.notice` is only for "why did my click do nothing" messages. `Stronghold.attention()` lists what
+  waits for the player (status strip chips and tab badges).
+- `scripts/autoload/settings.gd` (per PC, not shared: volume, window place, guide hidden, news seen) and
+  `scripts/autoload/sfx.gd` (a few quiet sounds, mapped from news kinds, silent during catch-up).
+- `scripts/ui/`: screens built in code (no big .tscn files). Main layout: top bar, status strip, screen,
+  news bar. `UiKit` holds the Theme, text sizes (`SMALL` 14 is the minimum, `BODY` 16), button kinds
+  (`primary` for the one main action, `quiet`, `danger`, `toggle`, `chip`), feedback (`pop`, `flash`, `pulse`)
+  and `TIPS` (plain explanations of game words). `Tiles` holds colors and 1-Bit Pack tile coordinates.
+  `Modal.ask()` confirms things that cannot be undone.
 
 ## Commands
 
@@ -42,6 +53,7 @@ Godot is not on PATH in cloud sessions; download the matching Linux build from t
 
 ```
 godot --headless --path . --import                                  # after new class_name scripts or assets
+tests/run_all.sh /path/to/godot                                     # every suite; fails on script errors too
 godot --headless --path . -s res://tests/test_item_parser.gd        # exit code = failed checks
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
@@ -51,7 +63,8 @@ xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
 ```
 
-Always wrap headless runs in `timeout`: a script error before `quit()` leaves Godot running forever.
+Always wrap headless runs in `timeout`. Test files extend `tests/test_base.gd` and put their checks in
+`_run()`, which ends with `return true`; a runtime error then counts as a failure instead of hanging.
 `--check-only` does not load autoloads, so "Identifier not found: Stronghold" there is not a real error.
 
 ## Conventions
@@ -63,7 +76,11 @@ Always wrap headless runs in `timeout`: a script error before `quit()` leaves Go
 - Items are re-read from their raw text on load, so parser fixes apply to items already in the armory.
 - Art: Kenney packs (CC0). Only curated sheets go in `assets/kenney/`; raw packs stay in the git-ignored
   `assets/_incoming/`. Pick tiles by rendering the sheet with a grid first.
-- Player-facing text: plain, short, no em dashes.
+- Player-facing text: plain, short, no em dashes. Explain every game word with a tooltip (`UiKit.TIPS`).
+- UI: never cover a button with something that appears on its own; news goes to the news bar. No screen shake
+  or hard flashes. One green `primary` button per screen. Never show color alone: add a word or icon.
+- During the LAN weekend never reset saves: every `SAVE_VERSION` bump migrates in `_normalize`.
+- Sounds: Kenney Interface Sounds and Music Jingles (CC0), curated copies in `assets/kenney/`. Short, quiet, no loops.
 - Commit in small steps and push to `main`; the user pulls with GitHub Desktop.
 
 ## Gamedev skills

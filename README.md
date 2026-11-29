@@ -20,7 +20,19 @@ Built in Godot 4.7 with Kenney assets. (Working title.) See `docs/DESIGN.md` for
 
 No hotkey? Ctrl+C an item in PoE2 and click **Paste item** in the game.
 
-Press **F8** to cycle a test speed (x30, x300) so raids, healing and the tavern can be tried quickly.
+## Playing it
+
+- The row under the tabs tells you what to do next (first steps, then goals), which warbands are out and when
+  they are back, and what waits for you. If its right side says "Nothing waiting", go back to PoE2.
+- The line along the bottom is the news. Its button does the obvious next thing (Equip, Send again, Undo).
+  **All news** shows everything, so nothing is missed while you look at PoE2.
+- Sounds play when an item arrives, when nothing was copied, when a warband is back and on level ups.
+  Volume and mute sit in the top right.
+- The game remembers where its window was. On the very first start with two screens it opens on the one
+  PoE2 is not on.
+- Keys **1** to **3** switch tabs. **F8** cycles a test speed (x30, x300) so raids, healing and the tavern can
+  be tried quickly.
+
 The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.log`.
 
 ## Folder layout
@@ -38,7 +50,13 @@ The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.l
 
 ## For developers
 
-Run the tests:
+Run the tests (all suites, fails on script errors too):
+
+```
+tests/run_all.sh /path/to/godot
+```
+
+Or one at a time:
 
 ```
 godot --headless --path . -s res://tests/test_item_parser.gd
@@ -53,7 +71,9 @@ Render screenshots of the main screens (needs a display, e.g. `xvfb-run` on Linu
 godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
 ```
 
-The stronghold is saved to `%APPDATA%\Godot\app_userdata\Exile Idle\stronghold.json`.
+The stronghold is saved to `%APPDATA%\Godot\app_userdata\Exile Idle\stronghold.json`, with an hourly
+backup in `stronghold.bak.json` next to it. A save that cannot be read is kept as a copy, never deleted.
+Sound, window place and the guide are per PC in `settings.cfg` in the same folder.
 
 Rebuild the helper (needs Go):
 

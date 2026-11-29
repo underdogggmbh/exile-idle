@@ -138,8 +138,7 @@ Every change already goes through `Stronghold.apply()`, so the host can own the 
 
 1. Fighters, armory, gear stats
 2. Tavern, barracks, war table, pillage runs, combat
-   - Phase 2.5 (proposed): UX polish for the second screen from `docs/UX_REVIEW.md`: Theme and readable text,
-     news feed, attention strip, sounds, first steps tracker, clarity fixes, save safety
+   - Phase 2.5 (done): UX polish for the second screen from `docs/UX_REVIEW.md`
 3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary
 4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions
 5. Walls and raids, library, LAN co-op
@@ -158,6 +157,12 @@ If something has to give, raids and the library go last.
   catch-up, loot and plunder recovery, XP and level ups with perks and training focus, wounds, tavern with
   captives, beds, wages and morale, provisions. Balance check: a fresh unarmed company wins tier 1 and 2,
   the sample items win up to tier 6; the tier 7 keep needs a full armoured warband.
+- Phase 2.5 (Nov 29): second screen polish. Status strip (first steps, then goals; warbands out with time
+  left; chips for everything waiting), news bar and news feed with one-click actions (Equip, Send again, Undo),
+  tab badges, welcome back card, quiet sounds with volume and mute, map shows Easy / Fair / Risky / Deadly,
+  warband picked for you, Equip best, Gear and Stash, shared Theme with bigger text and readable contrast,
+  30 fps cap, wide screens use the full width, window remembers its place and opens on the second screen,
+  confirm before dismissing or selling a unique, save fallback and hourly backup, safer test runner.
 
 ## Parked ideas
 

@@ -6,6 +6,19 @@ Reviewed Nov 29 with the gamedev skills `game-ui-ux`, `godot-ui-control`, `game-
 The question behind every finding: **my friend sits down at the LAN, sees this on his second screen for the first
 time, and his eyes are on PoE2. Does he get it, and does it stay out of PoE2's way?**
 
+## Status after phase 2.5 (Nov 29)
+
+All P1 and P2 findings are fixed, plus P3 items 25 and 27, the save findings and the test runner.
+Still open:
+
+- **26** (warn on low resists for the chosen place) is not built yet.
+- **7** was done a little differently: every sale can be undone from the news, so only uniques ask first.
+  Dismiss always asks.
+- **Legacy code** (`ItemRules` buildings, `StrongholdRules` economy, `MapView`) goes in phase 3 as planned.
+- **Sounds** were picked by measuring them, not by ear: short ones that rise in pitch for good news, falling
+  ones for a lost raid. Listen at home and swap any that grate (`scripts/autoload/sfx.gd`, one line each).
+- **Fresh eyes test** still to do: a new save, 15 minutes, no explanations, every question written down.
+
 ## Design pillars
 
 Every screen and every change is checked against these. They are also in `CLAUDE.md` and `docs/DESIGN.md`.
