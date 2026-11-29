@@ -90,9 +90,11 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   per PC. Screens check `RevealRules.shown` before drawing a part; rules never do. Classic saves show everything.
 - The overlay (`docs/DESIGN.md`, The overlay): `scripts/ui/overlay_window.gd` (OverlayWindow, made by main unless
   `main.show_overlay` is off) is a second native window: `force_native`, `transparent`, `unfocusable` (shown
-  without activating), `always_on_top`; `mouse_passthrough_polygon` covers only the cards (on Windows that is
-  the window's shape, so clicks elsewhere reach PoE2) and shrinks to a corner while the mouse is near
-  (`_duck_check`). Shown while `ItemBridge.poe_focused`. `scripts/ui/overlay_view.gd` (OverlayView) draws the
+  without activating; clicks still arrive), `always_on_top`; `mouse_passthrough_polygon` covers only the cards
+  (on Windows that is the window's shape, so clicks elsewhere reach PoE2). A click on a card calls `open_link`
+  (`main.go`, `OverlayView.link_at`), a drag moves the window and keeps the place; with
+  `Settings.overlay_step_aside` the polygon shrinks to a corner while the mouse is near (`_duck_check`).
+  Shown while `ItemBridge.poe_focused`. `scripts/ui/overlay_view.gd` (OverlayView) draws the
   cards; its static `model()` is tested. `scripts/company/quips.gd` (Quips) maps news to quips (`event_of`,
   `speaker`, `line`, `may_speak`); item news carries `category`, defense news `about: "defense"`. Settings
   `overlay_*` per PC; `scripts/ui/overlay_panel.gd` is the top bar's overlay button. The project allows per

@@ -94,6 +94,7 @@ func _ready() -> void:
 	if show_overlay:
 		overlay = OverlayWindow.new()
 		overlay.covered = Callable(self, "covered")
+		overlay.open_link = go
 		add_child(overlay)
 	if show_title:
 		var title := TitleScreen.new()

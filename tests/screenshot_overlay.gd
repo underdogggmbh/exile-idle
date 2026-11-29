@@ -6,6 +6,7 @@ extends "res://tests/screenshot.gd"
 ## tests/overlay_backdrop.py then puts the overlay pictures on a stand-in for PoE2's screen.
 
 var _overlay: Node
+var _start := Vector2i.ZERO
 
 
 func _initialize() -> void:
@@ -75,25 +76,77 @@ func _process(_delta: float) -> bool:
 			_hold.changed.emit()
 		84:
 			_overlay_shot("ov4_raid.png")
-			# The mouse comes near the cards: they step aside and let every click through.
-			var cards: Rect2 = _overlay.cards_on_screen()
-			DisplayServer.warp_mouse(Vector2i(cards.position + Vector2(40, 40)))
+			# The mouse over a warband's card: it lights up and the first card says what clicking does.
+			DisplayServer.warp_mouse(_card_on_screen(1))
 		96:
-			print("mouse near: out of the way ", _overlay.get("_ducked"), ", takes clicks on ",
+			print("hover: hint shown ", _overlay.view.get("_hint_card").visible, ", card lit ", _overlay.view.get("_hovered") != null)
+			_overlay_shot("ov4b_hover.png")
+			# A click on it: the game window goes to that warband's place, PoE2 keeps the focus.
+			_click(_card_local(1))
+		100:
+			print("click: the game shows ", _main.get("_top").current_tab)
+			# A drag on the first card moves the whole overlay and it stays there.
+			_start = Vector2i(_overlay.position)
+			DisplayServer.warp_mouse(_card_on_screen(0))
+			_press(_card_local(0), true)
+		104:
+			DisplayServer.warp_mouse(_card_on_screen(0) + Vector2i(150, 80))
+			var motion := InputEventMouseMotion.new()
+			motion.position = _card_local(0) + Vector2(150, 80)
+			motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+			_overlay.push_input(motion)
+		108:
+			_press(_card_local(0), false)
+		112:
+			print("drag: moved by ", Vector2i(_overlay.position) - _start, ", kept at ", _settings.overlay_offset)
+			_overlay_shot("ov4c_moved.png")
+			_settings.set_overlay_place(-1, Vector2i.ZERO)
+			# Step aside (an option): the mouse near makes it vanish and let every click through.
+			_settings.overlay_step_aside = true
+		118:
+			DisplayServer.warp_mouse(_card_on_screen(0))
+		130:
+			print("step aside, mouse near: out of the way ", _overlay.get("_ducked"), ", takes clicks on ",
 				_overlay.mouse_passthrough_polygon)
-			_overlay_shot("ov4b_mouse_near.png")
 			DisplayServer.warp_mouse(Vector2i(1000, 600))
-		150:
+		180:
 			print("mouse gone: back ", not _overlay.get("_ducked"), ", takes clicks on ", _overlay.mouse_passthrough_polygon)
+			_settings.overlay_step_aside = false
 			_overlay.start_move()
-		166:
+		196:
 			_overlay_shot("ov5_move.png")
 			_overlay.finish_move()
 			OverlayPanelShot.open(_main)
-		186:
+		216:
 			_shot("overlay_panel.png")
 			return true
 	return false
+
+
+## A card's middle in the overlay window, and on the screen.
+func _card_local(index: int) -> Vector2:
+	var rects: Array = _overlay.view.card_rects()
+	var r: Rect2 = rects[mini(index, rects.size() - 1)]
+	return _overlay.view.position + r.get_center()
+
+
+func _card_on_screen(index: int) -> Vector2i:
+	return Vector2i(_overlay.position) + Vector2i(_card_local(index) * _overlay.content_scale_factor)
+
+
+func _press(at: Vector2, down: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = down
+	event.position = at
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	_overlay.push_input(event)
+
+
+func _click(at: Vector2) -> void:
+	DisplayServer.warp_mouse(Vector2i(_overlay.position) + Vector2i(at))
+	_press(at, true)
+	_press(at, false)
 
 
 ## The overlay's own picture, see-through where there are no cards.

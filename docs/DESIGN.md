@@ -162,15 +162,19 @@ It shows, in small cards:
 PoE2 comes first:
 
 - The window never takes focus: it is shown without activating and clicks do not activate it.
-- Only the cards take clicks; everywhere else is not part of the window, so clicks reach PoE2. When the mouse
-  comes near the cards they vanish and let every click through, and come back a moment after it left.
+- Only the cards take clicks; everywhere else is not part of the window, so clicks reach PoE2. On the cards the
+  mouse is the overlay's: the card under it gets a gold frame and a note at the bottom says what to do. A
+  click opens that place in the game window (the warband's place, the walls, the fighter, what waits), and
+  PoE2 keeps the focus. A drag moves the whole overlay, also to another screen, and it stays there.
+- "Step aside" (off by default) makes the cards vanish while the mouse is near instead, so they never take a
+  click; then they cannot be clicked or dragged.
 - It shows only while PoE2 is in front (the Ctrl+B helper knows), redraws at most once a second, and never
   plays a sound.
 - PoE2 must run in Windowed Fullscreen (or Windowed), like with any PoE overlay. It never reads or touches
   PoE2: it only draws on top.
 
-Per PC in the top bar's overlay button: on or off, quips on or off, three sizes, Move it (drag it, then Done
-on the overlay) and back to the left edge. It scales with the screen (1440p and 4K get bigger cards).
+Per PC in the top bar's overlay button: on or off, quips on or off, step aside, three sizes, Move it (shows it
+without PoE2 running, to drag into place, then Done) and back to the left edge. It scales with the screen (1440p and 4K get bigger cards).
 
 ## Core loop
 

@@ -8,8 +8,9 @@ extends VBoxContainer
 ##   fights, and walks home.
 ## - Raiders on their way: from where, when, and whether the walls hold.
 ## - For a few seconds: what the item you just sent with Ctrl+B did, and a fighter's quip.
-## Plain Controls with no input: the window lets every click through except on the cards, and hides when the
-## mouse comes near.
+## Every card (and every line of what waits) carries a link: clicking it opens that place in the game window.
+## The window does the clicking and dragging (OverlayWindow); this view says what is where (link_at) and
+## lights up the card under the mouse (set_hover).
 
 ## The cards' width in overlay pixels (the window scales them).
 const WIDTH := 264
@@ -35,6 +36,9 @@ var _move_card: Control
 var _run_parts := {}
 var _raid_time: Label
 var _next_time: Label
+var _hover_hint: Label
+var _hint_card: Control
+var _hovered: Control
 
 
 ## What to show, from the state alone (no autoloads), so tests can check it:
@@ -47,7 +51,7 @@ static func model(state: Dictionary, attention: Array, guide: Dictionary, now: f
 		# Raiders have their own card.
 		if int(entry.get("count", 0)) > 0 and str(entry.get("id", "")) != "raid":
 			waiting.append({"icon": str(entry.get("icon", "unknown")), "count": int(entry.count), "tone": str(entry.tone),
-				"text": str(entry.text)})
+				"text": str(entry.text), "link": entry.get("link", {})})
 	var next := -1.0
 	var runs: Array = []
 	for run in state.get("runs", {}).values():
@@ -59,7 +63,8 @@ static func model(state: Dictionary, attention: Array, guide: Dictionary, now: f
 			"icon": WorldRules.KIND_ICONS.get(str(place.get("kind", "")), Tiles.WAYSTONE), "progress": progress, "phase": phase,
 			"start": float(run.start), "end": float(run.end), "left": maxf(float(run.end) - now, 0.0),
 			"repeat": bool(run.get("repeat", false)), "wins": int(run.get("streak", {}).get("wins", 0)),
-			"members": run.members.size()})
+			"members": run.members.size(), "link": {"tab": "War Table", "location": run.location}
+				if WorldRules.LOCATIONS.has(str(run.location)) else {"tab": "War Table", "expeditions": true}})
 		next = float(run.end) - now if next < 0.0 else minf(next, float(run.end) - now)
 	runs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.end) < float(b.end))
 	for b in state.get("buildings", {}).values():
@@ -72,7 +77,8 @@ static func model(state: Dictionary, attention: Array, guide: Dictionary, now: f
 		var verdict := RaidRules.verdict(float(incoming.get("hold", 0.0)))
 		var source: Dictionary = WorldRules.LOCATIONS.get(str(incoming.get("source", "")), {})
 		raid = {"name": str(source.get("name", incoming.place.name)), "left": maxf(float(incoming.arrive) - now, 0.0), "start": float(incoming.seen),
-			"end": float(incoming.arrive), "hold": float(incoming.get("hold", 0.0)), "word": verdict[0], "tone": verdict[1]}
+			"end": float(incoming.arrive), "hold": float(incoming.get("hold", 0.0)), "word": verdict[0], "tone": verdict[1],
+			"link": {"tab": "Stronghold", "building": "walls"}}
 		next = raid.left if next < 0.0 else minf(next, raid.left)
 	var show_guide: bool = not guide.is_empty() and (guide.get("kind", "") == "step" or (waiting.is_empty() and runs.is_empty()))
 	return {"waiting": waiting, "next": next, "runs": runs, "raid": raid, "guide": guide if show_guide else {}}
@@ -82,7 +88,8 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(WIDTH, 0)
 	size_flags_horizontal = SIZE_SHRINK_BEGIN
 	add_theme_constant_override("separation", 6)
-	mouse_filter = MOUSE_FILTER_IGNORE
+	# The view takes the mouse (the window clicks and drags with it); everything inside lets it through.
+	mouse_filter = MOUSE_FILTER_STOP
 	_persistent = VBoxContainer.new()
 	_persistent.add_theme_constant_override("separation", 6)
 	_persistent.mouse_filter = MOUSE_FILTER_IGNORE
@@ -91,6 +98,14 @@ func _ready() -> void:
 	_transient.add_theme_constant_override("separation", 6)
 	_transient.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_transient)
+	# Below everything, so nothing moves when it shows: what clicking and dragging do, while the mouse is here.
+	var hint := _card(Tiles.PANEL)
+	hint.set_meta("kind", "hint")
+	_hover_hint = UiKit.label("Click a card: open it in the game.\nDrag: move me.", UiKit.SMALL, Tiles.TEXT_DIM)
+	hint.add_child(_hover_hint)
+	hint.visible = false
+	add_child(hint)
+	_hint_card = hint
 
 
 ## Shows a new model. Rebuilds the cards only when what they say changed; times and tracks move in tick().
@@ -170,6 +185,7 @@ func show_quip(quip: Dictionary) -> void:
 		if child.get_meta("kind", "") == "quip":
 			child.queue_free()
 	card.set_meta("kind", "quip")
+	card.set_meta("link", quip.get("link", {}))
 	_add_transient(card, Quips.SHOW_SECONDS + (8.0 if str(quip.get("hint", "")) != "" else 0.0))
 
 
@@ -196,6 +212,7 @@ func show_item(news: Dictionary) -> void:
 		if child.get_meta("kind", "") == "item":
 			child.queue_free()
 	card.set_meta("kind", "item")
+	card.set_meta("link", news.get("link", {}))
 	_add_transient(card, ITEM_SECONDS)
 
 
@@ -207,7 +224,66 @@ func card_rects() -> Array:
 			var c := child as Control
 			if c != null and c.visible and not c.is_queued_for_deletion() and c.size.y > 0.0:
 				rects.append(Rect2(c.position + holder.position, c.size))
+	if _hint_card != null and _hint_card.visible and _hint_card.size.y > 0.0:
+		rects.append(Rect2(_hint_card.position, _hint_card.size))
 	return rects
+
+
+## Where clicking at this point (view coordinates) goes in the game: the link of the smallest card or line
+## under it, or {}.
+func link_at(point: Vector2) -> Dictionary:
+	var best := {}
+	var best_area := INF
+	var stack: Array = [_persistent, _transient]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		for child in node.get_children():
+			stack.append(child)
+		var c := node as Control
+		if c == null or not c.is_visible_in_tree() or not c.has_meta("link"):
+			continue
+		var link: Dictionary = c.get_meta("link")
+		var rect := Rect2(c.global_position - global_position, c.size)
+		if not link.is_empty() and rect.has_point(point) and rect.get_area() < best_area:
+			best = link
+			best_area = rect.get_area()
+	return best
+
+
+## The card under the mouse lights up and the first card says what clicking and dragging do. point: view
+## coordinates, or null when the mouse is elsewhere.
+func set_hover(point: Variant) -> void:
+	var card: Control = null
+	if point != null:
+		for holder in [_persistent, _transient]:
+			for child in holder.get_children():
+				var c := child as Control
+				if c != null and c.visible and Rect2(c.position + holder.position, c.size).has_point(point):
+					card = c
+	_hint_card.visible = point != null and not moving
+	if card == _hovered:
+		return
+	_light(_hovered, false)
+	_hovered = card
+	_light(card, true)
+
+
+## A card the mouse is on gets a thin gold frame, if clicking it goes somewhere.
+func _light(card: Control, on: bool) -> void:
+	if card == null or not is_instance_valid(card):
+		return
+	var style := card.get_theme_stylebox("panel") as StyleBoxFlat
+	if style == null:
+		return
+	if not card.has_meta("rest"):
+		card.set_meta("rest", [style.border_color, style.border_width_left])
+	var rest: Array = card.get_meta("rest")
+	var lit: bool = on and card.get_meta("kind", "") != "move"
+	style.border_width_top = 2 if lit else 0
+	style.border_width_right = 2 if lit else 0
+	style.border_width_bottom = 2 if lit else 0
+	style.border_width_left = maxi(int(rest[1]), 2) if lit else int(rest[1])
+	style.border_color = Tiles.GOLD if lit else rest[0]
 
 
 ## The cards' outer bounds in this view's coordinates, or an empty rectangle.
@@ -237,6 +313,7 @@ func _rebuild() -> void:
 	_run_parts.clear()
 	_raid_time = null
 	_next_time = null
+	_hovered = null
 	if moving:
 		_persistent.add_child(_move_header())
 	_persistent.add_child(_glance_card())
@@ -280,6 +357,7 @@ func _glance_card() -> Control:
 	if waiting.is_empty():
 		row.add_child(UiKit.icon(Tiles.CAMPFIRE_ICON, 18))
 		row.add_child(UiKit.short_label("Nothing waits", UiKit.BODY, Tiles.TEXT_DIM))
+		row.set_meta("link", {"tab": "War Table"})
 	else:
 		_waiting_line(row, waiting[0])
 	_next_time = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
@@ -307,10 +385,12 @@ func _glance_card() -> Control:
 		next_step.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		next_step.size_flags_horizontal = SIZE_EXPAND_FILL
 		line.add_child(next_step)
+		line.set_meta("link", guide.get("link", {}))
 	return card
 
 
 func _waiting_line(row: HBoxContainer, w: Dictionary) -> void:
+	row.set_meta("link", w.get("link", {}))
 	var tone := str(w.tone)
 	row.add_child(UiKit.icon(Tiles.named(str(w.icon)), 18, "", UiKit.tone_color(tone) if tone in ["bad", "warn"] else Color.WHITE))
 	row.add_child(UiKit.short_label(str(w.text), UiKit.BODY, UiKit.tone_color(tone) if tone in ["bad", "warn"] else Tiles.TEXT))
@@ -342,6 +422,7 @@ func _run_card(run: Dictionary) -> Control:
 	track.progress = float(run.progress)
 	col.add_child(track)
 	_run_parts[run.id] = {"track": track, "time": time}
+	card.set_meta("link", run.get("link", {}))
 	return card
 
 
@@ -368,6 +449,7 @@ func _raid_card(raid: Dictionary) -> Control:
 	_raid_time = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
 	_raid_time.size_flags_vertical = SIZE_SHRINK_BEGIN
 	row.add_child(_raid_time)
+	card.set_meta("link", raid.get("link", {}))
 	return card
 
 
@@ -376,7 +458,7 @@ func _move_header() -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	card.add_child(row)
-	var words := UiKit.label("Drag me where PoE2 has room.", UiKit.BODY, Tiles.GOLD)
+	var words := UiKit.label("Drag me where PoE2 has room, then Done.", UiKit.BODY, Tiles.GOLD)
 	words.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	words.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(words)
@@ -386,6 +468,7 @@ func _move_header() -> Control:
 	done.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(done)
 	_move_card = card
+	card.set_meta("kind", "move")
 	return card
 
 

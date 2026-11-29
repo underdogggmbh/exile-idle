@@ -7,7 +7,8 @@ extends Window
 ## PoE2 comes first, so the window:
 ## - never takes focus (unfocusable: shown without activating, clicks do not activate it either);
 ## - takes clicks only on its cards (mouse_passthrough_polygon; on Windows everything outside is not part of
-##   the window at all, so clicks there reach PoE2), and vanishes while the mouse is near the cards;
+##   the window at all, so clicks there reach PoE2). A click on a card opens that place in the game window, a
+##   drag moves the overlay. With "step aside" on it vanishes while the mouse is near instead;
 ## - shows only while PoE2 is in front (the Ctrl+B helper reports it); without the helper, while the game
 ##   itself is not in front;
 ## - never plays a sound and redraws at most once a second.
@@ -26,6 +27,8 @@ const NEWS_FRESH := 180.0
 const PENDING_SECONDS := 120.0
 ## Real seconds with no warband out before someone says they are bored.
 const IDLE_AFTER := 300.0
+## Overlay pixels the mouse moves with the button down before a press becomes a drag.
+const DRAG_START := 6.0
 
 var view: OverlayView
 ## Moving it into place: it takes the mouse everywhere and shows a Done button.
@@ -34,6 +37,8 @@ var moving := false
 var covered := Callable()
 ## Screenshots and tests: shown without PoE2 in front.
 var always_show := false
+## Where clicking a card goes: main.go(link), so the game window shows it.
+var open_link := Callable()
 
 var _last_news_id := -1
 var _known_runs := {}
@@ -47,8 +52,8 @@ var _pending := {}
 var _no_run_since := 0.0
 var _poll := 0.0
 var _second := 0.0
-var _drag_from := Vector2i.ZERO
-var _dragging := false
+## A press on the overlay: {"at", "from", "local", "moved"} until the button is let go.
+var _drag := {}
 
 
 func _init() -> void:
@@ -92,8 +97,12 @@ func _process(delta: float) -> void:
 	_update_shown()
 	if not visible:
 		return
-	if not moving:
+	if moving or not _drag.is_empty():
+		pass
+	elif Settings.overlay_step_aside:
 		_duck_check()
+	else:
+		_hover_check()
 	# Cards come and go (quips fade out): the clickable part follows them.
 	_update_region()
 	_second += 0.1
@@ -235,7 +244,8 @@ func _watch_runs(state: Dictionary, candidates: Array) -> void:
 		var seed_value := int(str(run.id).trim_prefix("r"))
 		var who: String = str(run.members[seed_value % run.members.size()].id)
 		candidates.append({"event": "send", "news": {"id": seed_value}, "speaker": who,
-			"place": str(WorldRules.run_place(run).get("name", ""))})
+			"place": str(WorldRules.run_place(run).get("name", "")), "link": {"tab": "War Table", "location": run.location}
+				if WorldRules.LOCATIONS.has(str(run.location)) else {"tab": "War Table", "expeditions": true}})
 	_known_runs = now_runs
 	if not state.runs.is_empty():
 		_no_run_since = _now()
@@ -282,7 +292,12 @@ func _speak_best(candidates: Array) -> void:
 	var text := Quips.line(best.event, int(best.news.get("id", 0)), str(f.background), place, _recent_lines)
 	if text == "":
 		return
-	say({"name": Quips.first_name(str(f.name)), "background": str(f.background), "line": text})
+	var link: Dictionary = best.news.get("link", {})
+	if best.has("link"):
+		link = best.link
+	if link.is_empty():
+		link = {"tab": "Company", "fighter": who}
+	say({"name": Quips.first_name(str(f.name)), "background": str(f.background), "line": text, "link": link})
 	_event_at[best.event] = now
 
 
@@ -304,7 +319,7 @@ func _greet() -> void:
 	var f: Dictionary = Stronghold.state.fighters.values()[0]
 	say({"name": Quips.first_name(str(f.name)), "background": str(f.background),
 		"line": Quips.line("hello", 0, str(f.background)),
-		"hint": "Move me or switch me off: the overlay button at the top of the game."})
+		"hint": "Drag me anywhere. Click a card to open it in the game. Size and quips: the overlay button at the top of the game."})
 
 
 ## Nobody out for a while and fighters ready: someone at home grumbles, now and then.
@@ -332,7 +347,21 @@ func cards_on_screen() -> Rect2:
 	return Rect2(Vector2(position) + (view.position + bounds.position) * s, bounds.size * s)
 
 
-## The mouse near the cards: they vanish and let every click through, and come back a moment after it left.
+## The mouse over the cards: the one under it lights up and the first card says what clicking does.
+func _hover_check() -> void:
+	if _ducked:
+		_ducked = false
+		view.modulate.a = 1.0
+	var cards := cards_on_screen()
+	var mouse := Vector2(DisplayServer.mouse_get_position())
+	if cards.has_area() and cards.has_point(mouse):
+		view.set_hover((mouse - Vector2(position)) / content_scale_factor - view.position)
+	else:
+		view.set_hover(null)
+
+
+## With "step aside" on (Settings.overlay_step_aside): the mouse near the cards makes them vanish and let every
+## click through, and they come back a moment after it left.
 func _duck_check() -> void:
 	var cards := cards_on_screen()
 	if not cards.has_area():
@@ -373,14 +402,13 @@ func _update_region() -> void:
 
 # --- Moving it --------------------------------------------------------------------------
 
-## Lets the player drag the overlay where PoE2 has room; Done (on the overlay) keeps the place.
+## Shows the overlay even without PoE2 in front, with a Done button, so it can be dragged into place from the
+## game window. Dragging works any time without this; this is for when PoE2 is not running.
 func start_move() -> void:
 	moving = true
 	_ducked = false
 	view.modulate.a = 1.0
 	view.moving = true
-	view.mouse_filter = Control.MOUSE_FILTER_STOP
-	unfocusable = false
 	_update_shown()
 	_place()
 	_refresh()
@@ -391,28 +419,42 @@ func finish_move() -> void:
 	if not moving:
 		return
 	moving = false
-	_dragging = false
+	_drag = {}
 	view.moving = false
-	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	unfocusable = true
-	var screen := DisplayServer.get_screen_from_rect(Rect2(cards_on_screen().position, Vector2(4, 4)))
-	if screen < 0:
-		screen = current_screen
-	var offset := position - DisplayServer.screen_get_position(screen)
-	Settings.set_overlay_place(screen, offset)
+	_keep_place()
 	_refresh()
 	_update_shown()
 
 
-## Dragging any card moves the whole overlay (screen coordinates, so it can go to another screen too).
+## Remembers where the overlay is now: its screen and the offset from that screen's corner.
+func _keep_place() -> void:
+	var screen := DisplayServer.get_screen_from_rect(Rect2(cards_on_screen().position, Vector2(4, 4)))
+	if screen < 0:
+		screen = current_screen
+	Settings.set_overlay_place(screen, position - DisplayServer.screen_get_position(screen))
+
+
+## Press and let go on a card: the game window goes there (PoE2 keeps the focus). Press and drag: the whole
+## overlay moves (screen coordinates, so it can go to another screen too) and stays where it is let go.
 func _on_view_input(event: InputEvent) -> void:
-	if not moving:
-		return
+	var mouse := DisplayServer.mouse_get_position()
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_dragging = event.pressed
-		_drag_from = DisplayServer.mouse_get_position() - position
-	elif event is InputEventMouseMotion and _dragging:
-		position = DisplayServer.mouse_get_position() - _drag_from
+		if event.pressed:
+			_drag = {"at": mouse, "from": mouse - position, "local": event.position, "moved": false}
+		elif not _drag.is_empty():
+			var was: Dictionary = _drag
+			_drag = {}
+			if was.moved:
+				_keep_place()
+			elif open_link.is_valid():
+				var link := view.link_at(was.local)
+				if not link.is_empty():
+					open_link.call(link)
+	elif event is InputEventMouseMotion and not _drag.is_empty():
+		if not _drag.moved and Vector2(mouse - Vector2i(_drag.at)).length() > DRAG_START * content_scale_factor:
+			_drag.moved = true
+		if _drag.moved:
+			position = mouse - Vector2i(_drag.from)
 
 
 func _now() -> float:

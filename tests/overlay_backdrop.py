@@ -50,7 +50,7 @@ def stand_in() -> Image.Image:
 
 def main() -> int:
     folder = Path(sys.argv[1] if len(sys.argv) > 1 else ".")
-    shots = sorted(folder.glob("ov[0-9]_*.png"))
+    shots = sorted(folder.glob("ov[0-9]*_*.png"))
     if not shots:
         print("no ov*.png in", folder)
         return 1

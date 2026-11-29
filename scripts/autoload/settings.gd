@@ -46,6 +46,9 @@ var overlay_size := 1.0
 var overlay_screen := -1
 var overlay_offset := Vector2i.ZERO
 var overlay_hello := false
+## The overlay vanishes while the mouse is near, so it never takes a click from PoE2 (off: it stays, clicks open
+## things in the game and drags move it).
+var overlay_step_aside := false
 
 var _file := ConfigFile.new()
 
@@ -76,6 +79,7 @@ func _ready() -> void:
 		overlay_screen = int(_file.get_value("overlay", "screen", -1))
 		overlay_offset = _file.get_value("overlay", "offset", Vector2i.ZERO)
 		overlay_hello = bool(_file.get_value("overlay", "hello", false))
+		overlay_step_aside = bool(_file.get_value("overlay", "step_aside", false))
 	_place_window.call_deferred()
 
 
@@ -156,6 +160,12 @@ func set_overlay_quips(value: bool) -> void:
 	save()
 
 
+func set_overlay_step_aside(value: bool) -> void:
+	overlay_step_aside = value
+	overlay_changed.emit()
+	save()
+
+
 func set_overlay_size(value: float) -> void:
 	overlay_size = clampf(value, 0.7, 1.6)
 	overlay_changed.emit()
@@ -223,6 +233,7 @@ func save() -> void:
 	_file.set_value("overlay", "screen", overlay_screen)
 	_file.set_value("overlay", "offset", overlay_offset)
 	_file.set_value("overlay", "hello", overlay_hello)
+	_file.set_value("overlay", "step_aside", overlay_step_aside)
 	if _window_managed():
 		var window := get_window()
 		_file.set_value("window", "screen", window.current_screen)
