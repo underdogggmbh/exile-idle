@@ -206,17 +206,19 @@ func _highlight(target: String, cell: Vector2i) -> void:
 
 func _label(cell: Vector2i, text: String, color: Color, extra: String = "", extra_color: Color = Color.WHITE, y_shift: float = 0.0) -> void:
 	var font := get_theme_default_font()
+	# At least 14 px on screen, however small the map is drawn.
+	var label_size := maxi(LABEL_SIZE, ceili(14.5 / maxf(_scale, 0.01)))
 	var gap := "  " if extra != "" else ""
-	var main_width := font.get_string_size(text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
-	var extra_width := font.get_string_size(extra, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
+	var main_width := font.get_string_size(text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
+	var extra_width := font.get_string_size(extra, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size).x
 	var total := main_width + extra_width
 	# Kept inside the map, so labels of plots by the wall are not cut off.
 	var left := clampf(cell.x * CELL + CELL / 2.0 - total / 2.0, 6.0, COLS * CELL - total - 6.0)
 	var base_y := (cell.y + 1) * CELL + 16.0 + y_shift
-	draw_rect(Rect2(left - 5, base_y - 14, total + 10, 19), Color(Tiles.PANEL, 0.88))
-	draw_string(font, Vector2(left, base_y), text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, color)
+	draw_rect(Rect2(left - 5, base_y - label_size + 1, total + 10, label_size + 4), Color(Tiles.PANEL, 0.88))
+	draw_string(font, Vector2(left, base_y), text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, color)
 	if extra != "":
-		draw_string(font, Vector2(left + main_width, base_y), extra, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, extra_color)
+		draw_string(font, Vector2(left + main_width, base_y), extra, HORIZONTAL_ALIGNMENT_LEFT, -1, label_size, extra_color)
 
 
 func _tile(cell: Vector2i, tile: Vector2i, tint: Color = Color.WHITE, offset: Vector2 = Vector2.ZERO, scale_factor: float = 1.0) -> void:

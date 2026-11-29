@@ -122,6 +122,8 @@ func _card(recruit: Dictionary, index: int) -> Control:
 	if captive:
 		var work := UiKit.button("Put to work", func() -> void: Stronghold.put_to_work(index))
 		work.tooltip_text = "Free. They become a worker for the farms, lumber camps and quarries instead of a fighter."
+		if StrongholdRules.open_slots(Stronghold.state) <= 0:
+			work.tooltip_text += "\nNo free worker slot right now: they wait idle until a farm, camp or quarry has room."
 		foot.add_child(work)
 	var hire := UiKit.primary("Hire for %d gold" % recruit.fee, func() -> void: Stronghold.hire(index))
 	if Stronghold.state.fighters.size() >= Stronghold.beds():

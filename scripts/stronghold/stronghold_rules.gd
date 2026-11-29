@@ -395,11 +395,27 @@ static func build_problem(state: Dictionary, plot: int, kind: String) -> String:
 	if BUILDINGS[kind].get("single", false) and state.buildings.values().any(func(b: Dictionary) -> bool: return b.kind == kind):
 		return "You can only have one %s." % building_name(kind).to_lower()
 	if keep_level(state) < keep_needed(kind, 1):
-		return "Needs the keep at level %d." % keep_needed(kind, 1)
+		return "Needs the keep at level %d (%s)." % [keep_needed(kind, 1), STAGES[keep_needed(kind, 1) - 1]]
 	if builders_busy(state) >= builders(state):
 		return "All builders are busy."
 	if not can_afford(state, cost(kind, 1)):
 		return missing_text(state, cost(kind, 1))
+	return ""
+
+
+## What deserves a "builder free" chip: "keep" when the next keep stage can start, "plot" when an empty
+## plot can take something, else "". Smaller upgrades wait without nagging while you save for the keep.
+static func worth_building(state: Dictionary) -> String:
+	if builders_busy(state) >= builders(state):
+		return ""
+	if upgrade_problem(state, "keep") == "":
+		return "keep"
+	for plot in plots(state):
+		if state.buildings.has("p%d" % plot):
+			continue
+		for kind in PLOT_KINDS:
+			if build_problem(state, plot, kind) == "":
+				return "plot"
 	return ""
 
 

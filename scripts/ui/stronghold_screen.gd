@@ -159,7 +159,8 @@ func _overview() -> void:
 		var rate: float = made.get(key, 0.0)
 		var rate_text := "+%d per hour" % roundi(rate) if rate > 0.0 else "from raids"
 		if key == "provisions":
-			rate_text = "+%d, eaten %s per hour" % [roundi(rate), str(Stronghold.food_per_hour())]
+			var eaten := String.num(Stronghold.food_per_hour(), 1).trim_suffix(".0")
+			rate_text = "+%d, eaten %s per hour" % [roundi(rate), eaten] if rate > 0.0 else "eaten %s per hour" % eaten
 		grid.add_child(UiKit.label(rate_text, UiKit.SMALL, Tiles.TEXT_DIM))
 
 	_body.add_child(UiKit.tip(UiKit.heading("Workers"), UiKit.TIPS.workers))
@@ -219,8 +220,22 @@ func _plot(plot: int) -> void:
 	for kind in StrongholdRules.PLOT_KINDS:
 		if pick == "" and StrongholdRules.build_problem(state, plot, kind) == "":
 			pick = kind
+	# Kinds that need a bigger keep go in one line per stage; a single building you already have is left out.
+	var later := {}
 	for kind in StrongholdRules.PLOT_KINDS:
+		if StrongholdRules.BUILDINGS[kind].get("single", false) and state.buildings.values().any(
+				func(b: Dictionary) -> bool: return b.kind == kind):
+			continue
+		var need := StrongholdRules.keep_needed(kind, 1)
+		if StrongholdRules.keep_level(state) < need:
+			if not later.has(need):
+				later[need] = PackedStringArray()
+			later[need].append(StrongholdRules.building_name(kind).to_lower())
+			continue
 		_body.add_child(_build_card(plot, kind, kind == pick))
+	for need in later:
+		_body.add_child(_wrapped("Opens with the %s: %s." % [StrongholdRules.STAGES[need - 1], ", ".join(later[need])],
+			UiKit.SMALL, Tiles.TEXT_DIM))
 
 
 func _build_card(plot: int, kind: String, main: bool = false) -> Control:
@@ -314,7 +329,8 @@ func _building(building_id: String) -> void:
 			_body.add_child(why)
 		var upgrade := UiKit.primary("Upgrade to level %d" % (lvl + 1), func() -> void: Stronghold.upgrade_building(building_id))
 		upgrade.disabled = problem != ""
-		upgrade.custom_minimum_size = Vector2(0, 40)
+		upgrade.custom_minimum_size = Vector2(320, 40)
+		upgrade.size_flags_horizontal = SIZE_SHRINK_BEGIN
 		_body.add_child(upgrade)
 	else:
 		_body.add_child(UiKit.label("Fully upgraded.", UiKit.BODY, Tiles.TEXT_DIM))
@@ -325,9 +341,14 @@ func _building(building_id: String) -> void:
 		_body.add_child(go)
 	if int(b.plot) >= 0 and b.build.is_empty():
 		var name_lower := StrongholdRules.building_name(b.kind).to_lower()
+		var back := PackedStringArray()
+		var first_cost := StrongholdRules.cost(b.kind, 1)
+		for key in first_cost:
+			if int(first_cost[key] / 2) > 0:
+				back.append("%d %s" % [int(first_cost[key] / 2), key])
 		var tear := UiKit.danger("Tear down", func() -> void:
 			Modal.ask(self, "Tear down the %s?" % name_lower,
-				"The plot becomes free, its workers come back, and you get half of what it cost to build.",
+				"The plot becomes free and its workers come back. You get back %s (half of what it first cost)." % ", ".join(back),
 				"Tear down", func() -> void: Stronghold.demolish(building_id)))
 		tear.size_flags_horizontal = SIZE_SHRINK_END
 		_body.add_child(tear)
@@ -368,7 +389,8 @@ func _workers_row(building_id: String) -> Control:
 		UiKit.BODY, Tiles.GOLD)
 	output.size_flags_vertical = SIZE_SHRINK_CENTER
 	row.add_child(output)
-	box.add_child(UiKit.label("%d idle workers in the stronghold." % StrongholdRules.workers_free(state), UiKit.SMALL, Tiles.TEXT_DIM))
+	var idle := StrongholdRules.workers_free(state)
+	box.add_child(UiKit.label("%s in the stronghold." % ("1 idle worker" if idle == 1 else "%d idle workers" % idle), UiKit.SMALL, Tiles.TEXT_DIM))
 	return box
 
 

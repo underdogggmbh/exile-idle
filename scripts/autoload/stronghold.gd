@@ -732,9 +732,13 @@ func attention() -> Array:
 		out.append({"id": "upgrades", "text": _plural(upgrade_total, "upgrade"), "tone": "good", "count": upgrade_total,
 			"tip": "New items make %s stronger." % ", ".join(upgrade_names), "tab": "Company",
 			"link": {"tab": "Company", "fighter": upgrade_target}})
-	if StrongholdRules.anything_to_build(state):
-		out.append({"id": "builder", "text": "Builder free", "tone": "good", "count": 1, "tab": "Stronghold",
-			"tip": "A builder is free and you can afford to build or upgrade something.", "link": {"tab": "Stronghold"}})
+	var worth_building := StrongholdRules.worth_building(state)
+	if worth_building != "":
+		var target := {"tab": "Stronghold", "building": "keep"} if worth_building == "keep" else {"tab": "Stronghold", "empty_plot": true}
+		out.append({"id": "builder", "text": "Keep upgrade ready" if worth_building == "keep" else "Builder free",
+			"tone": "good", "count": 1, "tab": "Stronghold", "link": target,
+			"tip": "A builder is free and you can afford the next keep stage." if worth_building == "keep"
+				else "A builder is free and you can afford to build on an empty plot."})
 	var captives: int = state.tavern.pool.filter(func(r: Dictionary) -> bool: return r.background == "captive").size()
 	if captives > 0:
 		out.append({"id": "captives", "text": "Captive at the tavern" if captives == 1 else "%d captives" % captives,
@@ -1226,7 +1230,8 @@ func _finish_build(building_id: String) -> void:
 	if StrongholdRules.BUILDINGS[b.kind].has("makes"):
 		moved = mini(StrongholdRules.workers_free(state), StrongholdRules.slots(state, building_id) - int(b.workers))
 		b.workers = int(b.workers) + maxi(0, moved)
-	var text := "The %s is built." % title.to_lower() if b.level == 1 else "The %s reached level %d." % [title.to_lower(), b.level]
+	var text := "The %s is built." % title.to_lower() if b.level == 1 else "The %s reached level %d: %s" % [
+		title.to_lower(), b.level, StrongholdRules.effect_text(b.kind, b.level).substr(0, 1).to_lower() + StrongholdRules.effect_text(b.kind, b.level).substr(1)]
 	if moved > 0:
 		text += " %s started work." % _plural(moved, "worker")
 	_news(text, "built", {"tab": "Stronghold", "building": building_id})
