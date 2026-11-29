@@ -44,6 +44,13 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
   Regions: `WorldRules.REGIONS`, `region_of()`; an expedition is a place Dictionary from
   `WorldRules.expedition(waystone)`, stored on the run as `run.place`, so read run targets with
   `WorldRules.run_place(run)`, never `LOCATIONS[run.location]`.
+- Phase 5: `scripts/war/raid_rules.gd` (anger, when raids may start, raid places, tribute, the walls as a
+  combat unit, hold chance). `Stronghold._raid_tick()` runs in `advance()`: raids never start during
+  `catch_up()` and a raid on its way waits while the game is closed. Actions `tribute`, and for the library
+  `learn`, `cut`, `level_skill`, `support`, `remove_support`. `scripts/company/skill_rules.gd` reads gems
+  (`gem_info`), knows `SKILL_BOOK` and `SUPPORTS`, and gives `effects()` that `FighterStats.compute` applies
+  (`fighter.skill`). `Combat` handles area hits (`splash`), minions (units with kind "minion") and walls
+  (kind "wall": enemy melee must break it first). Defense reports have `kind: "defense"` and `lost`.
 - News: everything worth hearing about goes through `Stronghold._news(text, kind, link, action)` into
   `state.news`, never a passing toast. `link` says where clicking goes (`{"tab", "fighter", "location",
   "reports", "expeditions", "building", "empty_plot"}`, handled by `main.go()`), `action` is an `apply()` action with a `label` (Equip, Send again, Undo).
@@ -71,6 +78,8 @@ godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
 godot --headless --path . -s res://tests/test_war.gd              # prints win chance per location: check balance here
 godot --headless --path . -s res://tests/test_forge.gd            # orbs, salvage, market, trophies
+godot --headless --path . -s res://tests/test_library.gd          # gems, skills, supports, minions
+godot --headless --path . -s res://tests/test_defense.gd          # raids on the stronghold, walls, tribute
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
@@ -84,6 +93,8 @@ Always wrap headless runs in `timeout`. Test files extend `tests/test_base.gd` a
 
 - GDScript: values read from a Dictionary are untyped, so declare `var x: float = dict.key` instead of `:=`.
 - Tests use the real PoE2 items in `tests/fixtures/`. Add new real items there when a mod or class is missing.
+  `gems_guess.txt` is the exception: gem copies written from memory of the format. Replace it with real
+  Ctrl+C copies on Dec 11.
 - Mods the game does not understand show as "no effect yet"; add common ones to `ItemStats.PATTERNS`.
 - Bump `Stronghold.SAVE_VERSION` when the save shape changes, and handle old saves in `_normalize` or reset them.
 - Items are re-read from their raw text on load, so parser fixes apply to items already in the armory.

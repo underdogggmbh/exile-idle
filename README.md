@@ -37,6 +37,12 @@ No hotkey? Ctrl+C an item in PoE2 and click **Paste item** in the game.
   **trophy hall** puts uniques and castle banners on display for a bonus to every fighter.
 - The **war table** has three regions; the next one opens with a war table upgrade and the castle of the
   region before. Waystones from PoE2 maps open one-time **expeditions** (Expeditions tab).
+- Places you beat get angry and **raid the stronghold** back. You see them coming (the row under the tabs
+  turns red, with a lower warning sound), they wait while the game is closed, and nobody dies. Click the
+  gate on the Stronghold map for the **walls**: who is home to defend, the chance to hold, and a button to
+  pay them off.
+- The **library** turns PoE2 gems into skills: skill gems teach a fighter, uncut gems are cut into a skill
+  or level it up, support gems change it.
 - Keys **1** to **4** switch tabs. **F8** cycles a test speed (x30, x300) so raids, healing and the tavern can
   be tried quickly.
 
@@ -71,6 +77,8 @@ godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
 godot --headless --path . -s res://tests/test_war.gd           # also prints win chances per location
 godot --headless --path . -s res://tests/test_forge.gd         # orbs, salvage, market, trophy hall
+godot --headless --path . -s res://tests/test_library.gd       # gems, skills, supports, minions
+godot --headless --path . -s res://tests/test_defense.gd       # raids on the stronghold, walls, tribute
 godot --headless --path . -s res://tests/test_economy.gd       # 30 simulated hours, prints when each keep level lands
 ```
 

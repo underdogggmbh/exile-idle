@@ -114,8 +114,8 @@ the keep decides how many plots exist. Production buildings can be built more th
 | Quarry | Stone | Workers make stone |
 | Market | Trade | Sell spare items and resources, buy what you lack; prices shift every hour |
 | Trophy Hall | Bonuses and renown | Uniques and banners of conquered castles give stronghold-wide bonuses |
-| Walls and Watchtower | Defense | Rivals counterattack; the watchtower warns, walls and fighters left home defend |
-| Library | Skills | Skill gems become skills fighters learn; supports modify them; uncut gems level them |
+| Walls (with watchtower) | Defense | Places you beat get angry and raid back; walls see them coming, hold the gate, and fighters left home defend; a tribute turns them back |
+| Library | Skills | Skill gems become skills fighters learn; uncut gems are cut into skills or level them; supports modify them |
 
 ## How PoE2 items are used
 
@@ -141,7 +141,7 @@ Every change already goes through `Stronghold.apply()`, so the host can own the 
    - Phase 2.5 (done): UX polish for the second screen from `docs/UX_REVIEW.md`
 3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary (done)
 4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions (done)
-5. Walls and raids, library, LAN co-op
+5. Walls and raids, library (done); LAN co-op (next)
 6. Dec 11: test with real 1.0 items, build the .exe
 
 If something has to give, raids and the library go last.
@@ -185,6 +185,19 @@ If something has to give, raids and the library go last.
   (war table 2): tier 4 + 60% of the waystone tier, pack size and rarity mods add loot, monster mods and
   curses make the fight harder. Balance check with the sample items: wins up to tier 6 and the easier
   places of the Marches; castles and the Peaks need real map gear (final pass on Dec 11).
+- Phase 5 (Nov 29, without LAN co-op): raids on the stronghold. Every win makes that place angrier, anger
+  cools over time, and when it boils over (no raids before the Outpost, the first two hours, or within three
+  hours of the last one) the angriest place sends raiders with its own enemies. They are announced 30 to 90
+  minutes ahead (walls level), wait while the game is closed, and never kill: a lost raid takes a fifth of
+  the gold and stores and leaves wounds; a held one leaves loot. Walls are a core building (palisade, stone
+  walls with a watchtower that shows the raiders and the exact hold chance, towers, great walls): the gate
+  takes the melee hits, archers on top shoot back, fighters at home defend, or a tribute turns raiders back.
+  Alone, stone walls hold tier 3 to 4, towers tier 5 to 6, great walls about tier 8; castles need defenders.
+  The library turns PoE2 gems into skills: cut skill gems are learned, uncut skill and spirit gems are cut
+  into one of 18 real PoE2 skills or level it, cut support gems are matched by name, uncut ones engraved
+  (damage, speed, area, crit, life, an element, minions). Spells make a fighter a caster, AoE skills hit
+  nearby enemies, minion skills bring minions that fight in front, attack skills need the right weapon.
+  The simulated careful player sees about 5 raids in 30 hours and holds them; the Fortress lands near hour 23.
 
 ## Parked ideas
 
