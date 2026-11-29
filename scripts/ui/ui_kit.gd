@@ -399,6 +399,44 @@ static func mod_pips(item: Dictionary, orb: Dictionary = {}, pip: float = 9.0) -
 	return g
 
 
+## A damage element as its icon (lightning is drawn as a bolt).
+static func element_icon(kind: String, pixels: int = 16) -> Control:
+	if kind == "lightning":
+		var bolt := Glyph.make("bolt", Vector2(pixels, pixels), {"color": Tiles.DAMAGE_COLORS.lightning})
+		bolt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		return bolt
+	var tint := Color.WHITE
+	if kind in ["cold", "chaos"]:
+		tint = Tiles.DAMAGE_COLORS[kind].lightened(0.25)
+	return icon(Tiles.DAMAGE_ICONS.get(kind, Tiles.UNKNOWN), pixels, "", tint)
+
+
+## Skill gem tags as icons (spell, attack, minion, area, projectile, chain, weapons, elements); the full tag
+## line is the tooltip. Tags without an icon are only in the tooltip.
+static func tag_icons(tags: Array, pixels: int = 16) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	var shown := {}
+	for tag in tags:
+		var t := str(tag)
+		var element := str(SkillRules.ELEMENT_TAGS.get(t, ""))
+		var cell: Vector2i = Tiles.TAG_ICONS.get(t, Vector2i(-1, -1))
+		if element != "":
+			row.add_child(element_icon(element, pixels))
+		elif cell.x >= 0 and not shown.has(cell):
+			shown[cell] = true
+			row.add_child(icon(cell, pixels))
+	tip(row, ", ".join(PackedStringArray(tags.map(func(t: Variant) -> String: return str(t)))))
+	return row
+
+
+## An empty gem socket: a gold ring.
+static func socket(pixels: int = 28, color: Color = Tiles.GOLD) -> Glyph:
+	var g := Glyph.make("socket", Vector2(pixels, pixels), {"color": color})
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return g
+
+
 ## A price gauge with its marker: value, low and high as 0..1 (see Glyph.draw_gauge).
 static func gauge(value: float, low: float, high: float, width: float = 70.0) -> Glyph:
 	var g := Glyph.make("gauge", Vector2(width, 14.0), {"value": value, "low": low, "high": high})

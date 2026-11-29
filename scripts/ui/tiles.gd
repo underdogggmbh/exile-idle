@@ -81,6 +81,14 @@ const SLOT_ICONS := {
 	"gloves": Vector2i(41, 1), "boots": Vector2i(39, 1), "amulet": Vector2i(45, 7), "ring1": Vector2i(45, 6),
 	"ring2": Vector2i(45, 6), "belt": Vector2i(45, 3), "flask1": Vector2i(40, 11), "flask2": Vector2i(40, 11),
 }
+## Skill gem tags as icons (UiKit.tag_icons). Elements use DAMAGE_ICONS and the bolt.
+const TAG_ICONS := {
+	"Spell": Vector2i(33, 5), "Attack": Vector2i(34, 7), "Minion": Vector2i(29, 6), "AoE": Vector2i(36, 11),
+	"Nova": Vector2i(36, 11), "Projectile": Vector2i(40, 5), "Chain": Vector2i(35, 11), "Bow": Vector2i(38, 6),
+	"Crossbow": Vector2i(38, 5), "Mace": Vector2i(38, 7), "Quarterstaff": Vector2i(32, 2), "Spear": Vector2i(32, 3),
+	"Sword": Vector2i(34, 7), "Axe": Vector2i(40, 7), "Dagger": Vector2i(34, 6), "Claw": Vector2i(33, 6),
+	"Flail": Vector2i(38, 8), "Herald": Vector2i(42, 2), "Buff": Vector2i(42, 2),
+}
 const ROLE_ICONS := {"melee": Vector2i(34, 7), "ranged": Vector2i(38, 6), "caster": Vector2i(33, 5)}
 
 const RARITY_COLORS := {

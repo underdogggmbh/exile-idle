@@ -62,6 +62,8 @@ func _draw() -> void:
 		"mods":
 			draw_mods(self, rect, int(params.get("normal", 0)), int(params.get("forge", 0)), int(params.get("room", 0)),
 				int(params.get("add", 0)), str(params.get("change", "")), params.get("color", Tiles.TEXT), float(params.get("pip", 9.0)))
+		"socket":
+			draw_socket(self, _square(rect), params.get("color", Tiles.GOLD))
 		"gauge":
 			draw_gauge(self, rect, float(params.get("value", 0.5)), float(params.get("low", 0.25)), float(params.get("high", 0.75)))
 
@@ -216,6 +218,13 @@ static func mods_gap(pip: float) -> float:
 
 static func mods_width(count: int, pip: float = 9.0) -> float:
 	return count * pip + maxi(count - 1, 0) * mods_gap(pip) + 4.0
+
+
+## An open gem socket: a gold ring with a dark middle.
+static func draw_socket(ci: CanvasItem, rect: Rect2, color: Color) -> void:
+	var r := rect.size.x * 0.36
+	ci.draw_circle(rect.get_center(), r, Color(0, 0, 0, 0.35))
+	ci.draw_arc(rect.get_center(), r, 0.0, TAU, 24, color, maxf(2.0, rect.size.x * 0.07))
 
 
 ## A price gauge: a bar with a cheap zone (green, left), a fair middle and a dear zone (orange, right), and a

@@ -42,6 +42,8 @@ var _market_hour := -1
 var _raid_label: Label
 var _market_lots := 1
 var _skill_fighter := ""
+## "support" while an open socket was clicked: the stash shows only support gems.
+var _gem_filter := ""
 ## The Build button the guide points at, when the build list is open.
 var _guide_button: Button
 var _cutting := ""
@@ -844,9 +846,12 @@ func _raid_card() -> void:
 
 # --- Library ------------------------------------------------------------------
 
+## The library: pick a fighter (face, name, their skill as a small gem, a green dot when a stash gem would help),
+## their skill as a PoE2 gem with linked sockets, then the gems in the stash.
 func _library(building_id: String) -> void:
 	var state: Dictionary = Stronghold.state
-	var room := SkillRules.support_slots(int(state.buildings[building_id].level))
+	var library_level := int(state.buildings[building_id].level)
+	var room := SkillRules.support_slots(library_level)
 	if not state.fighters.has(_skill_fighter):
 		_skill_fighter = ""
 		for f in state.fighters.values():
@@ -854,7 +859,9 @@ func _library(building_id: String) -> void:
 				_skill_fighter = f.id
 	if _skill_fighter == "":
 		return
-	_body.add_child(UiKit.heading("Pick a fighter"))
+	var helps := {}
+	for entry in Stronghold.library_suggestions():
+		helps[entry.fighter] = true
 	var flow := HFlowContainer.new()
 	flow.add_theme_constant_override("h_separation", 6)
 	flow.add_theme_constant_override("v_separation", 6)
@@ -862,57 +869,44 @@ func _library(building_id: String) -> void:
 	var group := ButtonGroup.new()
 	for f in state.fighters.values():
 		var skill: Dictionary = f.get("skill", {})
-		var text: String = f.name.split(" ")[0] + (" (%s %d)" % [skill.name, skill.level] if not skill.is_empty() else " (no skill)")
-		var b := UiKit.toggle(text, group, func() -> void:
+		var parts: Array = [UiKit.portrait(f, 22), f.name.split(" ")[0]]
+		if skill.is_empty():
+			parts.append(UiKit.socket(18, Color(Tiles.TEXT_DIM, 0.8)))
+		else:
+			parts.append(UiKit.gem(skill, 22, Stronghold.stats_of(f.id).skill_problem != ""))
+		if helps.has(f.id):
+			parts.append(UiKit.dot(Tiles.GOOD, 8))
+		var b := UiKit.rich_button(parts, func() -> void:
 			_skill_fighter = f.id
 			_cutting = ""
+			_gem_filter = ""
 			refresh())
-		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		b.toggle_mode = true
+		b.button_group = group
 		b.button_pressed = f.id == _skill_fighter
+		b.tooltip_text = "%s: %s%s" % [f.name, "%s, level %d" % [skill.name, skill.level] if not skill.is_empty() else "no skill yet",
+			"\nA gem in the stash would make them stronger." if helps.has(f.id) else ""]
 		flow.add_child(b)
 
 	var f: Dictionary = state.fighters[_skill_fighter]
-	var first: String = f.name.split(" ")[0]
-	var skill: Dictionary = f.get("skill", {})
-	var stats := Stronghold.stats_of(f.id)
-	if skill.is_empty():
-		_body.add_child(_wrapped("%s has no skill yet. Teach one with a skill gem, or cut an uncut skill gem into one." % first,
-			UiKit.BODY, Tiles.TEXT_DIM))
-	else:
-		var card := UiKit.panel(Tiles.PANEL_LIGHT, 10)
-		_body.add_child(card)
-		var column := VBoxContainer.new()
-		column.add_theme_constant_override("separation", 4)
-		card.add_child(column)
-		column.add_child(UiKit.label("%s, level %d" % [skill.name, skill.level], UiKit.LARGE))
-		column.add_child(UiKit.label(", ".join(PackedStringArray(skill.tags)), UiKit.SMALL, Tiles.TEXT_DIM))
-		if stats.skill_problem != "":
-			column.add_child(_wrapped("Not working: %s" % stats.skill_problem.to_lower(), UiKit.BODY, Tiles.WARN))
-		else:
-			column.add_child(_wrapped(SkillRules.describe(skill), UiKit.BODY, Tiles.GOOD))
-		column.add_child(UiKit.tip(UiKit.label("Supports (%d of %d)" % [skill.supports.size(), room], UiKit.SMALL, Tiles.TEXT_DIM),
-			UiKit.TIPS.support))
-		for i in skill.supports.size():
-			var support: Dictionary = skill.supports[i]
-			var row := HBoxContainer.new()
-			row.add_theme_constant_override("separation", 8)
-			column.add_child(row)
-			var words := UiKit.short_label("%s: %s" % [support.name, SkillRules.support_text(support)], UiKit.BODY)
-			words.size_flags_horizontal = SIZE_EXPAND_FILL
-			row.add_child(words)
-			var index: int = i
-			var remove := UiKit.quiet("Remove", func() -> void:
-				Modal.ask(self, "Remove %s?" % support.name, "The support gem is lost. Its place opens for another one.", "Remove",
-					func() -> void: Stronghold.remove_support(f.id, index)))
-			row.add_child(remove)
-		if skill.supports.is_empty():
-			column.add_child(UiKit.label("No supports yet.", UiKit.SMALL, Tiles.TEXT_DIM))
+	_body.add_child(_skill_card(f, room, library_level))
 
-	_body.add_child(UiKit.heading("Gems in the stash"))
-	var gems: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return not SkillRules.gem_info(i).is_empty())
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	_body.add_child(head)
+	head.add_child(UiKit.heading("Gems in the stash"))
+	if _gem_filter == "support":
+		var clear := UiKit.rich_button([UiKit.gem({"kind": "support"}, 16), "supports", Tiles.CLOSE], func() -> void:
+			_gem_filter = ""
+			refresh(), "QuietButton")
+		clear.tooltip_text = "Showing support gems only. Click to show every gem."
+		head.add_child(clear)
+	var gems: Array = state.armory.values().filter(func(i: Dictionary) -> bool:
+		var kind := str(SkillRules.gem_info(i).get("kind", ""))
+		return kind != "" and (_gem_filter != "support" or kind in ["support", "uncut_support"]))
 	if gems.is_empty():
-		_body.add_child(_wrapped("No gems yet. Hover a skill gem, support gem or uncut gem in PoE2 and press %s." % ItemBridge.hotkey,
-			UiKit.BODY, Tiles.TEXT_DIM))
+		_body.add_child(UiKit.tip(UiKit.label("%s on a gem in PoE2" % ItemBridge.hotkey, UiKit.SMALL, Tiles.TEXT_DIM),
+			"No gems yet. Hover a skill gem, support gem or uncut gem in PoE2 and press %s." % ItemBridge.hotkey))
 		return
 	var order := {"skill": 0, "uncut_skill": 1, "uncut_spirit": 2, "support": 3, "uncut_support": 4}
 	gems.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -922,7 +916,90 @@ func _library(building_id: String) -> void:
 	for item in gems.slice(0, 10):
 		_body.add_child(_gem_card(item, f, room))
 	if gems.size() > 10:
-		_body.add_child(UiKit.label("and %d more." % (gems.size() - 10), UiKit.SMALL, Tiles.TEXT_DIM))
+		_body.add_child(UiKit.tip(UiKit.label("+%d" % (gems.size() - 10), UiKit.SMALL, Tiles.TEXT_DIM),
+			"%d more gems in the stash." % (gems.size() - 10)))
+
+
+## A fighter's skill as a PoE2 gem: the gem in its attribute color with its level (dark with the no-entry sign
+## when it does not work), linked to its support sockets: filled (click to remove), open (a gold ring: click to
+## see the support gems) or locked (padlock and the library level). Then the name and the tags as icons.
+func _skill_card(f: Dictionary, room: int, library_level: int) -> Control:
+	var skill: Dictionary = f.get("skill", {})
+	var first: String = f.name.split(" ")[0]
+	var card := UiKit.panel(Tiles.PANEL_LIGHT, 10)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	card.add_child(row)
+	if skill.is_empty():
+		var empty := UiKit.ghost(Vector2(52, 52), null, Tiles.TEXT_DIM)
+		row.add_child(empty)
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(12, 0)
+		row.add_child(gap)
+		var none := UiKit.label("No skill yet", UiKit.BODY, Tiles.TEXT_DIM)
+		none.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.add_child(none)
+		UiKit.tip(card, "%s has no skill yet. Teach one with a skill gem, or cut an uncut skill gem into one." % first)
+		return card
+	var problem: String = Stronghold.stats_of(f.id).skill_problem
+	var gem := UiKit.gem(skill, 48, problem != "")
+	gem.mouse_filter = MOUSE_FILTER_PASS
+	gem.tooltip_text = "%s, level %d\n%s" % [skill.name, skill.level, SkillRules.describe(skill) if problem == "" else "Not working: %s" % problem.to_lower()]
+	row.add_child(gem)
+	var color := SkillRules.gem_color(skill)
+	for i in SkillRules.support_slots(StrongholdRules.max_level("library")):
+		var link := UiKit.bar(1.0, Color(Tiles.TEXT_DIM, 0.6) if i < room else Color(Tiles.TEXT_DIM, 0.25), 12.0, 3.0)
+		link.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.add_child(link)
+		var socket := Button.new()
+		socket.flat = true
+		socket.focus_mode = FOCUS_NONE
+		socket.custom_minimum_size = Vector2(32, 32)
+		socket.size_flags_vertical = SIZE_SHRINK_CENTER
+		var face: Control
+		if i < skill.supports.size():
+			var support: Dictionary = skill.supports[i]
+			face = Glyph.make("gem", Vector2(32, 32), {"color": color, "small": true})
+			socket.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+			socket.tooltip_text = "%s: %s\nClick to remove it." % [support.name, SkillRules.support_text(support)]
+			var index: int = i
+			socket.pressed.connect(func() -> void:
+				Modal.ask(self, "Remove %s?" % support.name, "The support gem is lost. Its socket opens for another one.", "Remove",
+					func() -> void: Stronghold.remove_support(f.id, index)))
+		elif i < room:
+			face = UiKit.socket(32)
+			socket.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+			socket.tooltip_text = "An open socket: a support gem from the stash goes here. Click to see them."
+			socket.pressed.connect(func() -> void:
+				_gem_filter = "support"
+				refresh())
+		else:
+			var need := library_level + 1
+			while SkillRules.support_slots(need) <= i:
+				need += 1
+			face = _locked_place(need)
+			socket.tooltip_text = "Opens with the library at level %d." % need
+		face.mouse_filter = MOUSE_FILTER_IGNORE
+		socket.add_child(face)
+		face.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		row.add_child(socket)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(12, 0)
+	row.add_child(gap2)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 2)
+	column.size_flags_horizontal = SIZE_EXPAND_FILL
+	column.size_flags_vertical = SIZE_SHRINK_CENTER
+	row.add_child(column)
+	var title := UiKit.short_label(skill.name, UiKit.LARGE, Tiles.TEXT if problem == "" else Tiles.TEXT_DIM)
+	title.mouse_filter = MOUSE_FILTER_PASS
+	title.tooltip_text = gem.tooltip_text
+	column.add_child(title)
+	column.add_child(UiKit.tag_icons(skill.tags, 16))
+	if problem != "":
+		column.add_child(UiKit.icon_text(Tiles.NO_FIT, problem.trim_suffix("."), Tiles.WARN, 16, UiKit.SMALL,
+			"%s's %s does not work: %s" % [first, skill.name, problem.to_lower()]))
+	return card
 
 
 func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
@@ -939,10 +1016,13 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 	buttons.add_theme_constant_override("v_separation", 4)
 	info.add_child(buttons)
 	var reasons := PackedStringArray()
-	var count := " (x%d)" % int(item.stack_size) if int(item.get("stack_size", 1)) > 1 else ""
+	var count := " x%d" % int(item.stack_size) if int(item.get("stack_size", 1)) > 1 else ""
 	match gem.kind:
 		"skill":
-			sub.text = "Skill gem, level %d: %s" % [gem.level, ", ".join(PackedStringArray(gem.tags))]
+			sub.text = count
+			var tags := UiKit.tag_icons(gem.tags, 14)
+			sub.get_parent().add_child(tags)
+			sub.get_parent().move_child(tags, 0)
 			var trial := {"name": gem.name, "tags": gem.tags, "level": gem.level, "supports": skill.get("supports", [])}
 			if not skill.is_empty() and skill.name == gem.name:
 				trial.level = maxi(int(gem.level), int(skill.level))
@@ -955,7 +1035,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				reasons.append("%s cannot use it: %s" % [first, problem.to_lower()])
 			buttons.add_child(teach)
 		"uncut_skill", "uncut_spirit":
-			sub.text = "Uncut %sgem, level %d%s" % ["spirit " if gem.kind == "uncut_spirit" else "", gem.level, count]
+			sub.text = count.strip_edges()
 			if not skill.is_empty():
 				var problem := Stronghold.level_problem(f, gem)
 				var trial: Dictionary = skill.duplicate(true)
@@ -967,7 +1047,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				if problem != "":
 					reasons.append(problem)
 				buttons.add_child(up)
-			var cut := UiKit.quiet("Cut into a new skill" if not skill.is_empty() else "Cut into a skill", func() -> void:
+			var cut := UiKit.quiet("Cut..." if _cutting != item.id else "Cut", func() -> void:
 				_cutting = "" if _cutting == item.id else item.id
 				refresh())
 			buttons.add_child(cut)
@@ -989,7 +1069,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				reasons.append("%s needs a skill first." % first if skill.is_empty() else "No room: the library fits %d per skill." % room)
 			if gem.kind == "support":
 				var entry := {"name": gem.name, "effect": SkillRules.support_effect(gem), "tier": gem.tier}
-				sub.text = "Support gem: %s%s" % [SkillRules.support_text(entry), count]
+				sub.text = SkillRules.support_text(entry) + count
 				var useless: bool = not full and not entry.effect in SkillRules.useful_supports(skill)
 				if useless:
 					reasons.append("It does nothing for %s." % skill.name)
@@ -1002,7 +1082,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 				add.tooltip_text = SkillRules.support_text(entry)
 				buttons.add_child(add)
 			else:
-				sub.text = "Uncut support gem%s: engrave it as" % count
+				sub.text = "engrave as" + count
 				for effect in SkillRules.ENGRAVE:
 					if not skill.is_empty() and not effect in SkillRules.useful_supports(skill):
 						continue
@@ -1016,7 +1096,9 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 					engrave.tooltip_text = SkillRules.support_text(entry)
 					buttons.add_child(engrave)
 	if not reasons.is_empty():
-		info.add_child(_wrapped(reasons[0], UiKit.SMALL, Tiles.WARN))
+		info.add_child(UiKit.icon_text(Tiles.NO_FIT, reasons[0], Tiles.WARN, 14, UiKit.SMALL))
+	# The level is on the gem and its kind in its color: an empty word line goes.
+	sub.get_parent().visible = sub.text != "" or sub.get_parent().get_child_count() > 1
 	return card
 
 

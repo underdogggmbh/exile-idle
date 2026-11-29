@@ -54,6 +54,12 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   deal (`UiKit.outline`); the keep's needs are one row with Buy. The trophy hall is a wall of banners and
   plaques with bonus glyphs and the company total. Words at rest: forge 84 to 53, market 72 to 42, trophy
   hall 79 to 33.
+- **Wave 5b done:** D5, D6, D7. The library shows the skill as a PoE2 gem linked to its sockets (filled:
+  click to remove; open gold ring: click to see only support gems; locked: padlock and library level), the
+  tags as icons (`UiKit.tag_icons`, `Tiles.TAG_ICONS`) and "Needs a bow" with the no-entry sign when the
+  skill does not work. The fighter picker shows faces, the skill as a small gem (an open socket when none)
+  and a green dot when a stash gem would help. Gems were already drawn by kind and color since wave 1 (D6).
+  Words at rest in the library: 96 to 63.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.
