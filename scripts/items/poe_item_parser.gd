@@ -6,7 +6,7 @@ extends RefCounted
 
 const SEPARATOR := "--------"
 ## The long dash PoE puts between a mod header and its tags.
-const LONG_DASH := "—"
+const LONG_DASH := "\u2014"
 ## Tags PoE appends to a mod line in brackets, for example "(implicit)".
 const LINE_TAGS := "implicit|rune|enchant|crafted|fractured|desecrated|scourge"
 const FLAG_LINES := ["Corrupted", "Unidentified", "Mirrored", "Sanctified", "Split"]
