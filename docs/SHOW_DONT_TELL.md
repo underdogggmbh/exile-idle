@@ -46,6 +46,14 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   change or "Equip on X", the next orbs one click each); salvage reads "[anvil] 2 spare > [iron] +9".
   Wounds now store `start`, so healing shows as a ring. Words at rest on the stronghold overview: 115
   before wave 0, 24 now; the build list 45.
+- **Wave 5a done:** K2, K3, K5, K6. The forge has an orb shelf (a slot per kind in `ItemCraft.ORBS` order with
+  the stack count, ghost slots for orbs you have none of, padlock and forge level) and the picked orb's verbs
+  as glyphs (`ORB_VERBS`). Items show their mods as dots (`UiKit.mod_pips`, `Glyph.draw_mods`: rarity color,
+  gold for the forge's, rings for room) and the picked orb marks what it would add, take off or reroll. The
+  market rows have a stock bar, a price gauge (`UiKit.gauge`) with a chevron, and a gold frame on the good
+  deal (`UiKit.outline`); the keep's needs are one row with Buy. The trophy hall is a wall of banners and
+  plaques with bonus glyphs and the company total. Words at rest: forge 84 to 53, market 72 to 42, trophy
+  hall 79 to 33.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

@@ -354,6 +354,72 @@ static func ring(fill: float, pixels: int = 24, color: Color = Tiles.GOLD) -> Gl
 	return Glyph.make("ring", Vector2(pixels, pixels), {"fill": fill, "color": color})
 
 
+## An item's mods as dots (see Glyph.draw_mods). With an orb, the dots show what it would do: the rings it fills,
+## or the mods it would take off or reroll. Nothing for a normal item without an orb.
+static func mod_pips(item: Dictionary, orb: Dictionary = {}, pip: float = 9.0) -> Glyph:
+	var normal := 0
+	var forge := 0
+	for mod in item.get("mods", []):
+		match str(mod.get("kind", "")):
+			"prefix", "suffix", "explicit":
+				normal += 1
+			"crafted":
+				forge += 1
+	var rarity: String = item.get("rarity", "Normal")
+	var add := 0
+	var change := ""
+	match str(orb.get("id", "")):
+		"transmute":
+			rarity = "Magic"
+			add = 1
+		"augment", "exalt":
+			add = 1
+		"regal", "essence":
+			rarity = "Rare"
+			add = 1
+		"alchemy":
+			rarity = "Rare"
+			add = 4
+		"chaos", "annul":
+			change = "remove"
+		"divine":
+			change = "reroll"
+		"vaal":
+			change = "corrupt"
+	var room: int = ItemCraft.MAX_MODS.get(rarity, 0)
+	var count := maxi(room, normal + forge)
+	var g := Glyph.make("mods", Vector2(Glyph.mods_width(count, pip), pip + 6.0), {"normal": normal, "forge": forge, "room": room,
+		"add": add, "change": change, "color": Tiles.RARITY_COLORS.get(item.get("rarity", ""), Tiles.TEXT), "pip": pip})
+	var words := "%d of %d mods" % [normal + forge, room] if room > 0 else "%d mods" % (normal + forge)
+	if forge > 0:
+		words += " (%d from the forge, in gold)" % forge
+	g.tooltip_text = words
+	g.mouse_filter = Control.MOUSE_FILTER_PASS
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return g
+
+
+## A price gauge with its marker: value, low and high as 0..1 (see Glyph.draw_gauge).
+static func gauge(value: float, low: float, high: float, width: float = 70.0) -> Glyph:
+	var g := Glyph.make("gauge", Vector2(width, 14.0), {"value": value, "low": low, "high": high})
+	g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return g
+
+
+## A gold outline on a button: the good deal, the picked one.
+static func outline(b: Button, color: Color = Tiles.GOLD) -> Button:
+	for state_name in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := box(Tiles.BUTTON if state_name == "normal" else Tiles.BUTTON_HOVER, 6, 0)
+		style.content_margin_left = 12
+		style.content_margin_right = 12
+		style.content_margin_top = 5
+		style.content_margin_bottom = 5
+		style.border_color = color
+		style.set_border_width_all(2)
+		b.add_theme_stylebox_override(state_name, style)
+	return b
+
+
 ## The walls against raiders with this hold chance: whole, cracked or split.
 static func shield(hold: float, pixels: int = 24) -> Glyph:
 	var verdict := RaidRules.verdict(hold)

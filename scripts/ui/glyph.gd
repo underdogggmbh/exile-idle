@@ -1,7 +1,8 @@
 class_name Glyph
 extends Control
 ## Small shapes drawn in code, for meanings the tile sheet has no single cell for: the walls' verdict shield,
-## gems by attribute color, the lightning bolt, pips, rings, fill bars, the guide's brackets and ghost slots.
+## gems by attribute color, the lightning bolt, pips, rings, fill bars, the guide's brackets and ghost slots,
+## an item's mods as dots and the market's price gauge.
 ## The static draw_* functions also work inside any _draw() (the maps use them), so a shape looks the same
 ## on a map and in a panel. See docs/SHOW_DONT_TELL.md for what each shape means.
 ##
@@ -58,6 +59,11 @@ func _draw() -> void:
 			draw_dashed_rect(self, rect.grow(-1), params.get("color", Tiles.GOLD), 6.0, 2.0)
 		"brackets":
 			draw_brackets(self, rect.grow(-2), params.get("color", Tiles.GOLD), 10.0, 3.0)
+		"mods":
+			draw_mods(self, rect, int(params.get("normal", 0)), int(params.get("forge", 0)), int(params.get("room", 0)),
+				int(params.get("add", 0)), str(params.get("change", "")), params.get("color", Tiles.TEXT), float(params.get("pip", 9.0)))
+		"gauge":
+			draw_gauge(self, rect, float(params.get("value", 0.5)), float(params.get("low", 0.25)), float(params.get("high", 0.75)))
 
 
 static func _square(rect: Rect2) -> Rect2:
@@ -176,6 +182,55 @@ static func draw_brackets(ci: CanvasItem, rect: Rect2, color: Color, arm: float 
 		var p: Vector2 = corner[0]
 		ci.draw_line(p, p + Vector2(arm * corner[1], 0), color, width)
 		ci.draw_line(p, p + Vector2(0, arm * corner[2]), color, width)
+
+
+## An item's mods as dots: filled in the rarity color, gold for the forge's, open rings for room left. An orb's
+## effect shows on top: `add` open rings in bright gold (what it adds), or a ring around the mods it changes
+## (change: "remove" and "corrupt" ring every mod in orange, "reroll" rings the forge's in gold).
+static func draw_mods(ci: CanvasItem, rect: Rect2, normal: int, forge: int, room: int, add: int, change: String, color: Color,
+		pip: float = 9.0) -> void:
+	var gap := mods_gap(pip)
+	var r := pip / 2.0
+	var x := rect.position.x + r + 2.0
+	var y := rect.position.y + rect.size.y / 2.0
+	for i in maxi(room, normal + forge):
+		var c := Vector2(x, y)
+		var is_mod := i < normal + forge
+		if i < normal:
+			ci.draw_circle(c, r, color)
+		elif is_mod:
+			ci.draw_circle(c, r, Tiles.GOLD)
+		else:
+			var adding := i < normal + forge + add
+			ci.draw_arc(c, r - 0.75, 0.0, TAU, 20, Tiles.GOLD.lightened(0.35) if adding else Color(Tiles.TEXT_DIM, 0.7),
+				2.0 if adding else 1.25)
+		var ringed := is_mod and (change in ["remove", "corrupt"] or (change == "reroll" and i >= normal))
+		if ringed:
+			ci.draw_arc(c, r + 2.0, 0.0, TAU, 20, Tiles.GOLD.lightened(0.35) if change == "reroll" else Tiles.WARN, 1.5)
+		x += pip + gap
+
+
+static func mods_gap(pip: float) -> float:
+	return maxf(3.0, pip * 0.45)
+
+
+static func mods_width(count: int, pip: float = 9.0) -> float:
+	return count * pip + maxi(count - 1, 0) * mods_gap(pip) + 4.0
+
+
+## A price gauge: a bar with a cheap zone (green, left), a fair middle and a dear zone (orange, right), and a
+## marker where the price is now. value, low and high are 0..1 along the bar.
+static func draw_gauge(ci: CanvasItem, rect: Rect2, value: float, low: float, high: float) -> void:
+	var h := 4.0
+	var y := rect.end.y - h - 1.0
+	var w := rect.size.x
+	var x0 := rect.position.x
+	ci.draw_rect(Rect2(x0, y, w * low, h), Color(Tiles.GOOD, 0.85))
+	ci.draw_rect(Rect2(x0 + w * low, y, w * (high - low), h), Color(Tiles.TEXT_DIM, 0.45))
+	ci.draw_rect(Rect2(x0 + w * high, y, w * (1.0 - high), h), Color(Tiles.WARN, 0.85))
+	var mx := x0 + clampf(value, 0.0, 1.0) * w
+	ci.draw_colored_polygon(PackedVector2Array([Vector2(mx - 5.0, y - 8.0), Vector2(mx + 5.0, y - 8.0), Vector2(mx, y - 1.0)]),
+		Tiles.TEXT)
 
 
 ## A dashed outline: where something will appear (an empty slot).

@@ -6,6 +6,18 @@ extends HBoxContainer
 
 signal navigate(link: Dictionary)
 
+## What each orb does, as glyphs under the shelf: ["rarity", to], ["plus", n], ["minus", n], ["dice"], ["skull"].
+const ORB_VERBS := {
+	"transmute": [["rarity", "Magic"], ["plus", 1]], "augment": [["plus", 1]], "regal": [["rarity", "Rare"], ["plus", 1]],
+	"alchemy": [["rarity", "Rare"], ["plus", 4]], "exalt": [["plus", 1]], "chaos": [["minus", 1], ["plus", 1]],
+	"annul": [["minus", 1]], "essence": [["rarity", "Rare"], ["plus", 1]], "divine": [["dice"]], "vaal": [["skull"]],
+}
+## Trophy and banner bonuses as icons.
+const BONUS_ICONS := {
+	"inc_damage": Vector2i(34, 7), "life_inc": Vector2i(39, 10), "rarity": Vector2i(41, 4), "all_res": Vector2i(15, 10),
+	"wound_recovery": Vector2i(43, 11),
+}
+
 const LINKS := {
 	"tavern": ["Open the tavern", {"tab": "Tavern"}],
 	"war_table": ["Open the war table", {"tab": "War Table"}],
@@ -136,7 +148,7 @@ func _tick() -> void:
 		if floori(float(Stronghold.state.clock) / 3600.0) != _market_hour:
 			refresh()
 			return
-		_market_label.text = "New prices in %s" % UiKit.duration(StrongholdRules.market_minutes_left(Stronghold.state) * 60.0)
+		_market_label.text = UiKit.duration(StrongholdRules.market_minutes_left(Stronghold.state) * 60.0)
 	for entry in _countdowns:
 		var b: Dictionary = Stronghold.state.buildings.get(entry.building, {})
 		if b.is_empty() or b.build.is_empty():
@@ -921,7 +933,7 @@ func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
 	var card := _item_card(item)
 	var line: HBoxContainer = card.get_child(0)
 	var info: VBoxContainer = line.get_child(1)
-	var sub: Label = info.get_child(1)
+	var sub: Label = info.get_child(1).get_child(0)
 	var buttons := HFlowContainer.new()
 	buttons.add_theme_constant_override("h_separation", 6)
 	buttons.add_theme_constant_override("v_separation", 4)
@@ -1053,12 +1065,7 @@ func _forge(building_id: String) -> void:
 	# The item the last orb went on stays on top, with what changed and what to do next.
 	if _last_item != "" and state.armory.has(_last_item):
 		_body.add_child(_result_card(state.armory[_last_item], orbs, forge_level))
-	if orbs.is_empty():
-		if _last_item == "":
-			_body.add_child(_wrapped("No orbs in the stash yet. Hover an Orb of Transmutation, Augmentation, Regal or Alchemy in PoE2 and press %s." % ItemBridge.hotkey,
-				UiKit.BODY, Tiles.TEXT_DIM))
-	else:
-		_orb_picker(orbs, forge_level)
+	_orb_picker(orbs, forge_level)
 	_salvage_section(forge_level)
 
 
@@ -1083,13 +1090,7 @@ func _result_card(item: Dictionary, orbs: Array, forge_level: int) -> Control:
 	item_name.size_flags_horizontal = SIZE_EXPAND_FILL
 	item_name.mouse_filter = MOUSE_FILTER_PASS
 	line.add_child(item_name)
-	if ItemCraft.MAX_MODS.has(item.rarity):
-		var mods := ItemCraft.mod_count(item)
-		var room: int = ItemCraft.MAX_MODS[item.rarity]
-		var pips := UiKit.pips(mods, room, Tiles.RARITY_COLORS.get(item.rarity, Tiles.GOLD), -1, 9.0)
-		pips.size_flags_vertical = SIZE_SHRINK_CENTER
-		UiKit.tip(pips, "%d of %d mods" % [mods, room])
-		line.add_child(pips)
+	line.add_child(UiKit.mod_pips(item, {}, 10.0))
 	if _last_said != "":
 		var did := HBoxContainer.new()
 		did.add_theme_constant_override("separation", 6)
@@ -1140,39 +1141,67 @@ func _result_card(item: Dictionary, orbs: Array, forge_level: int) -> Control:
 	return card
 
 
+## The orb shelf, like PoE2's currency tab: a slot per orb kind in a fixed order with its stack count, a ghost
+## slot for an orb you have none of, a padlock and the forge level for one the forge cannot use yet. Under it the
+## picked orb's name and what it does as glyphs, then the items it fits, their mod dots showing what it would do.
 func _orb_picker(orbs: Array, forge_level: int) -> void:
 	var state: Dictionary = Stronghold.state
-	orbs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var fa := int(ItemCraft.orb_of(a).forge)
-		var fb := int(ItemCraft.orb_of(b).forge)
-		return fa < fb if fa != fb else str(a.name) < str(b.name))
-	if not state.armory.has(_orb) or ItemCraft.orb_of(state.armory[_orb]).is_empty():
+	if not orbs.is_empty() and (not state.armory.has(_orb) or ItemCraft.orb_of(state.armory[_orb]).is_empty()):
 		_orb = orbs[0].id
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 6)
-	flow.add_theme_constant_override("v_separation", 6)
-	_body.add_child(flow)
+		for orb_item in orbs:
+			if int(ItemCraft.orb_of(orb_item).forge) <= forge_level:
+				_orb = orb_item.id
+				break
+	var shelf := HFlowContainer.new()
+	shelf.add_theme_constant_override("h_separation", 4)
+	shelf.add_theme_constant_override("v_separation", 4)
+	_body.add_child(shelf)
 	var group := ButtonGroup.new()
-	for orb_item in orbs:
-		var orb := ItemCraft.orb_of(orb_item)
-		var text := "%s x%d" % [orb_item.name, int(orb_item.get("stack_size", 1))]
-		if int(orb.forge) > forge_level:
-			text += " (needs forge level %d)" % orb.forge
-		var b := UiKit.toggle(text, group, func() -> void:
-			_orb = orb_item.id
-			_last_said = ""
-			_last_item = ""
-			refresh())
-		b.add_theme_font_size_override("font_size", UiKit.SMALL)
-		b.tooltip_text = orb.text
-		b.button_pressed = orb_item.id == _orb
-		flow.add_child(b)
+	for orb_name in ItemCraft.ORBS:
+		var kind: Dictionary = ItemCraft.ORBS[orb_name]
+		var owned := orbs.filter(func(i: Dictionary) -> bool: return ItemCraft.orb_of(i).id == kind.id)
+		if owned.is_empty():
+			var ghost := UiKit.ghost(Vector2(44, 44), _orb_face(Tiles.ORB_ICONS[kind.id], 0, int(kind.forge) if int(kind.forge) > forge_level else 0,
+				0.3), Tiles.TEXT_DIM)
+			ghost.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+			ghost.tooltip_text = "%s: none in the stash. %s" % ["An essence" if kind.id == "essence" else orb_name, kind.text]
+			ghost.mouse_filter = MOUSE_FILTER_PASS
+			shelf.add_child(ghost)
+		for orb_item in owned:
+			shelf.add_child(_orb_slot(orb_item, forge_level, group))
+	if orbs.is_empty():
+		_body.add_child(UiKit.tip(UiKit.label("%s on an orb in PoE2" % ItemBridge.hotkey, UiKit.SMALL, Tiles.TEXT_DIM),
+			"No orbs in the stash yet. Hover an Orb of Transmutation, Augmentation, Regal or Alchemy in PoE2 and press %s." % ItemBridge.hotkey))
+		return
 
 	var picked: Dictionary = state.armory[_orb]
 	var orb := ItemCraft.orb_of(picked)
-	_body.add_child(_wrapped("%s: %s" % [picked.name, orb.text], UiKit.SMALL, Tiles.TEXT_DIM))
+	var verbs := HBoxContainer.new()
+	verbs.add_theme_constant_override("separation", 6)
+	_body.add_child(verbs)
+	verbs.add_child(UiKit.label(picked.name, UiKit.BODY, Tiles.GOLD))
+	for verb in ORB_VERBS.get(orb.id, []):
+		match str(verb[0]):
+			"rarity":
+				verbs.add_child(UiKit.icon(Tiles.UPGRADE, 16))
+				verbs.add_child(UiKit.label(str(verb[1]).to_lower(), UiKit.SMALL, Tiles.RARITY_COLORS.get(verb[1], Tiles.TEXT)))
+			"plus":
+				verbs.add_child(UiKit.label("+%d" % verb[1], UiKit.BODY, Tiles.GOOD))
+			"minus":
+				verbs.add_child(UiKit.label("-%d" % verb[1], UiKit.BODY, Tiles.WARN))
+			"dice":
+				verbs.add_child(UiKit.icon(Tiles.DICE, 16))
+			"skull":
+				verbs.add_child(UiKit.icon(Tiles.DANGER, 16, "", Tiles.BAD))
+	UiKit.tip(verbs, "%s: %s" % [picked.name, orb.text])
 	if int(orb.forge) > forge_level:
-		_body.add_child(_wrapped("Upgrade the forge to level %d to use this orb." % orb.forge, UiKit.BODY, Tiles.WARN))
+		var lock := HBoxContainer.new()
+		lock.add_theme_constant_override("separation", 4)
+		lock.add_child(UiKit.icon(Tiles.LOCKED, 16))
+		lock.add_child(UiKit.icon(StrongholdRules.icon("forge"), 18))
+		lock.add_child(UiKit.pips(int(orb.forge), StrongholdRules.max_level("forge"), Tiles.WARN, -1, 8.0))
+		UiKit.tip(lock, "Upgrade the forge to level %d to use this orb." % orb.forge)
+		verbs.add_child(lock)
 		return
 
 	var fits: Array = []
@@ -1190,23 +1219,102 @@ func _orb_picker(orbs: Array, forge_level: int) -> void:
 			others[problem] = others.get(problem, 0) + 1
 	if fits.is_empty():
 		if _last_item == "":
-			_body.add_child(_wrapped("Nothing in the armory fits this orb. %s" % _most_common(others), UiKit.BODY, Tiles.TEXT_DIM))
+			_body.add_child(UiKit.icon_text(Tiles.NO_FIT, "Nothing fits", Tiles.TEXT_DIM, 16, UiKit.SMALL,
+				"Nothing in the armory fits this orb. %s" % _most_common(others)))
 		return
 	fits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var wa := Stronghold.worn_by(a.id) != ""
 		var wb := Stronghold.worn_by(b.id) != ""
 		return wa and not wb if wa != wb else int(a.get("item_level", 0)) > int(b.get("item_level", 0)))
-	_body.add_child(UiKit.label("Pick the item:", UiKit.SMALL, Tiles.TEXT_DIM))
 	for item in fits.slice(0, 8):
 		_body.add_child(_craft_row(item, picked, orb))
 	if fits.size() > 8:
-		_body.add_child(UiKit.label("and %d more." % (fits.size() - 8), UiKit.SMALL, Tiles.TEXT_DIM))
+		_body.add_child(UiKit.tip(UiKit.label("+%d" % (fits.size() - 8), UiKit.SMALL, Tiles.TEXT_DIM),
+			"%d more items this orb fits." % (fits.size() - 8)))
+
+
+## One slot of the orb shelf: the orb, its stack count, a padlock while the forge is too low. Gold frame = picked.
+func _orb_slot(orb_item: Dictionary, forge_level: int, group: ButtonGroup) -> Button:
+	var orb := ItemCraft.orb_of(orb_item)
+	var locked := int(orb.forge) > forge_level
+	var slot := Button.new()
+	slot.toggle_mode = true
+	slot.button_group = group
+	slot.focus_mode = FOCUS_NONE
+	slot.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	slot.custom_minimum_size = Vector2(44, 44)
+	var normal := UiKit.box(Color(Tiles.BUTTON, 0.55), 6, 0)
+	normal.border_color = Color(Tiles.TEXT_DIM, 0.35)
+	normal.set_border_width_all(1)
+	var hover := normal.duplicate() as StyleBoxFlat
+	hover.bg_color = Tiles.BUTTON_HOVER
+	var picked := normal.duplicate() as StyleBoxFlat
+	picked.bg_color = Tiles.BUTTON_SELECTED
+	picked.border_color = Tiles.GOLD
+	picked.set_border_width_all(2)
+	slot.add_theme_stylebox_override("normal", normal)
+	slot.add_theme_stylebox_override("hover", hover)
+	slot.add_theme_stylebox_override("pressed", picked)
+	slot.add_theme_stylebox_override("hover_pressed", picked)
+	var face := _orb_face(Tiles.item_icon(orb_item), int(orb_item.get("stack_size", 1)), int(orb.forge) if locked else 0,
+		0.45 if locked else 1.0)
+	face.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	slot.add_child(face)
+	slot.button_pressed = orb_item.id == _orb
+	slot.pressed.connect(func() -> void:
+		_orb = orb_item.id
+		_last_said = ""
+		_last_item = ""
+		refresh())
+	slot.tooltip_text = "%s x%d\n%s%s" % [orb_item.name, int(orb_item.get("stack_size", 1)), orb.text,
+		"\nNeeds the forge at level %d." % orb.forge if locked else ""]
+	return slot
+
+
+## What sits in an orb slot: the icon, the stack count top left (0 = none), the padlock and forge level bottom right.
+func _orb_face(cell: Vector2i, stack: int, needs_level: int, alpha: float) -> Control:
+	var face := Control.new()
+	face.mouse_filter = MOUSE_FILTER_IGNORE
+	face.custom_minimum_size = Vector2(44, 44)
+	var icon := UiKit.icon(cell, 24)
+	icon.modulate.a = alpha
+	face.add_child(icon)
+	# Offsets by hand: a fresh control's minimum size is not known yet, so the MINSIZE presets would place it wrong.
+	icon.set_anchors_preset(PRESET_CENTER)
+	icon.offset_left = -12.0
+	icon.offset_top = -12.0
+	icon.offset_right = 12.0
+	icon.offset_bottom = 12.0
+	if stack > 0:
+		var count := UiKit.label(str(stack), UiKit.SMALL, Tiles.TEXT)
+		count.add_theme_constant_override("outline_size", 4)
+		count.add_theme_color_override("font_outline_color", Glyph.DARK)
+		count.position = Vector2(3, -2)
+		face.add_child(count)
+	if needs_level > 0:
+		var lock := HBoxContainer.new()
+		lock.add_theme_constant_override("separation", 0)
+		lock.mouse_filter = MOUSE_FILTER_IGNORE
+		var level := UiKit.label(str(needs_level), UiKit.SMALL, Tiles.WARN)
+		level.add_theme_constant_override("outline_size", 4)
+		level.add_theme_color_override("font_outline_color", Glyph.DARK)
+		lock.add_child(level)
+		lock.add_child(UiKit.icon(Tiles.LOCKED, 12))
+		face.add_child(lock)
+		lock.set_anchors_preset(PRESET_BOTTOM_RIGHT)
+		lock.offset_left = -2.0
+		lock.offset_right = -2.0
+		lock.offset_top = -1.0
+		lock.offset_bottom = -1.0
+		lock.grow_horizontal = GROW_DIRECTION_BEGIN
+		lock.grow_vertical = GROW_DIRECTION_BEGIN
+	return face
 
 
 func _craft_row(item: Dictionary, orb_item: Dictionary, orb: Dictionary) -> Control:
-	var card := _item_card(item)
+	var card := _item_card(item, orb)
 	var line: HBoxContainer = card.get_child(0)
-	var use := UiKit.button("Use", func() -> void: _try_orb(item, orb_item))
+	var use := UiKit.rich_button([UiKit.item_icon(orb_item, 18), "Use"], func() -> void: _try_orb(item, orb_item))
 	use.size_flags_vertical = SIZE_SHRINK_CENTER
 	use.tooltip_text = "Uses one %s on it." % orb_item.name
 	line.add_child(use)
@@ -1294,8 +1402,9 @@ func _salvage_section(forge_level: int) -> void:
 			"%d more spare items, the least valuable shown first." % (spare.size() - 6)))
 
 
-## An item as a small card: icon, name in its rarity color, and a line about it. The HBox is child 0.
-func _item_card(item: Dictionary) -> PanelContainer:
+## An item as a small card: icon, name in its rarity color, and under it the mod dots (with what `orb` would do)
+## and the face of whoever wears it; rarity and class for items the forge cannot work on. The HBox is child 0.
+func _item_card(item: Dictionary, orb: Dictionary = {}) -> PanelContainer:
 	var card := UiKit.panel(Tiles.PANEL_LIGHT, 6)
 	card.tooltip_text = UiKit.item_tooltip(item)
 	var line := HBoxContainer.new()
@@ -1309,15 +1418,20 @@ func _item_card(item: Dictionary) -> PanelContainer:
 	var item_name := UiKit.short_label(item.name, UiKit.BODY, Tiles.RARITY_COLORS.get(item.rarity, Tiles.TEXT))
 	item_name.mouse_filter = MOUSE_FILTER_PASS
 	text.add_child(item_name)
-	var sub := "%s, %s" % [item.rarity, item.item_class]
-	if ItemCraft.can_craft(item) and item.rarity in ["Magic", "Rare"]:
-		sub = "%s, %d of %d mods" % [item.rarity, ItemCraft.mod_count(item), ItemCraft.MAX_MODS[item.rarity]]
+	var sub := HBoxContainer.new()
+	sub.add_theme_constant_override("separation", 6)
+	sub.mouse_filter = MOUSE_FILTER_PASS
+	text.add_child(sub)
+	if ItemCraft.can_craft(item) and (item.rarity in ["Magic", "Rare"] or not orb.is_empty()):
+		sub.add_child(UiKit.mod_pips(item, orb))
+	else:
+		var kind := UiKit.short_label("%s %s" % [item.rarity, item.item_class], UiKit.SMALL, Tiles.TEXT_DIM)
+		kind.mouse_filter = MOUSE_FILTER_PASS
+		sub.add_child(kind)
 	var owner := Stronghold.worn_by(item.id)
 	if owner != "":
-		sub += ", worn by %s" % Stronghold.state.fighters[owner].name.split(" ")[0]
-	var sub_label := UiKit.short_label(sub, UiKit.SMALL, Tiles.TEXT_DIM)
-	sub_label.mouse_filter = MOUSE_FILTER_PASS
-	text.add_child(sub_label)
+		var f: Dictionary = Stronghold.state.fighters[owner]
+		sub.add_child(UiKit.portrait(f, 20, false, "%s wears it." % f.name.split(" ")[0]))
 	return card
 
 
@@ -1331,6 +1445,8 @@ static func _most_common(counts: Dictionary) -> String:
 
 # --- Market -------------------------------------------------------------------
 
+## The market: lot sizes, the keep's needs as one buy, then a row per resource: the stock, a price gauge with the
+## cheap and dear zones and a marker, and Buy and Sell (a gold frame on the good deal).
 func _market() -> void:
 	var state: Dictionary = Stronghold.state
 	var head := HBoxContainer.new()
@@ -1339,49 +1455,60 @@ func _market() -> void:
 	var heading := UiKit.tip(UiKit.heading("Trade"), UiKit.TIPS.swing)
 	heading.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(heading)
-	_market_label = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
-	_market_label.size_flags_vertical = SIZE_SHRINK_CENTER
-	head.add_child(_market_label)
-	_market_hour = floori(float(state.clock) / 3600.0)
 	# How much one click moves: one lot of 10, five lots, or ten.
-	var sizes := HBoxContainer.new()
-	sizes.add_theme_constant_override("separation", 4)
-	_body.add_child(sizes)
-	sizes.add_child(UiKit.label("Per click:", UiKit.SMALL, Tiles.TEXT_DIM))
 	var group := ButtonGroup.new()
 	for lots in [1, 5, 10]:
-		var b := UiKit.toggle("%d" % (lots * StrongholdRules.MARKET_LOT), group, func() -> void:
+		var b := UiKit.toggle("x%d" % (lots * StrongholdRules.MARKET_LOT), group, func() -> void:
 			_market_lots = lots
 			refresh())
 		b.add_theme_font_size_override("font_size", UiKit.SMALL)
 		b.button_pressed = lots == _market_lots
-		sizes.add_child(b)
+		b.tooltip_text = "Buy and sell %d per click." % (lots * StrongholdRules.MARKET_LOT)
+		head.add_child(b)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(8, 0)
+	head.add_child(gap)
+	head.add_child(UiKit.icon(Tiles.TIME, 16, "New prices every hour", Tiles.GOLD))
+	_market_label = UiKit.label("", UiKit.SMALL, Tiles.TEXT_DIM)
+	_market_label.size_flags_vertical = SIZE_SHRINK_CENTER
+	UiKit.tip(_market_label, "New prices in this long.")
+	head.add_child(_market_label)
+	_market_hour = floori(float(state.clock) / 3600.0)
+	_needs_button()
 	var cap := StrongholdRules.storage(state)
 	var amount := _market_lots * StrongholdRules.MARKET_LOT
+	var span: float = StrongholdRules.MARKET_SWING[1] - StrongholdRules.MARKET_SWING[0]
 	for key in StrongholdRules.MARKET_BASE:
 		var prices := StrongholdRules.market_prices(state, key)
 		var have := int(state.resources.get(key, 0))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 		_body.add_child(row)
-		row.add_child(Tiles.icon_rect(Tiles.RESOURCE_ICONS[key], 24))
-		var names := VBoxContainer.new()
-		names.add_theme_constant_override("separation", 0)
-		names.size_flags_horizontal = SIZE_EXPAND_FILL
-		row.add_child(names)
-		names.add_child(UiKit.label(key.capitalize(), UiKit.BODY))
-		names.add_child(UiKit.label("%d / %d" % [have, cap], UiKit.SMALL, Tiles.WARN if have >= cap else Tiles.TEXT_DIM))
-		var mood_word: Array = StrongholdRules.market_mood(prices.swing)
-		var mood := UiKit.label(mood_word[0], UiKit.BODY, UiKit.tone_color(mood_word[1]) if mood_word[1] != "" else Tiles.TEXT_DIM)
-		mood.custom_minimum_size = Vector2(56, 0)
-		mood.size_flags_vertical = SIZE_SHRINK_CENTER
-		UiKit.tip(mood, UiKit.TIPS.swing)
-		row.add_child(mood)
+		row.add_child(UiKit.icon(Tiles.RESOURCE_ICONS[key], 24, key.capitalize()))
+		var stock := VBoxContainer.new()
+		stock.add_theme_constant_override("separation", 0)
+		stock.size_flags_vertical = SIZE_SHRINK_CENTER
+		stock.add_child(UiKit.bar(float(have) / maxf(cap, 1.0), Tiles.WARN if have >= cap else Tiles.TEXT_DIM, 64.0, 5.0, have >= cap))
+		stock.add_child(UiKit.label(UiKit.short(have), UiKit.SMALL, Tiles.WARN if have >= cap else Tiles.TEXT_DIM))
+		UiKit.tip(stock, "%s: %d of %d in the stores." % [key.capitalize(), have, cap])
+		row.add_child(stock)
+		var swing := float(prices.swing)
+		var mood: Array = StrongholdRules.market_mood(swing)
+		var price_box := HBoxContainer.new()
+		price_box.add_theme_constant_override("separation", 4)
+		price_box.size_flags_horizontal = SIZE_EXPAND_FILL
+		price_box.add_child(UiKit.gauge((swing - StrongholdRules.MARKET_SWING[0]) / span,
+			(0.94 - StrongholdRules.MARKET_SWING[0]) / span, (1.06 - StrongholdRules.MARKET_SWING[0]) / span, 64.0))
+		if mood[1] == "good":
+			price_box.add_child(UiKit.icon(Tiles.WORSE, 16, "", Tiles.GOOD))
+		elif mood[1] == "warn":
+			price_box.add_child(UiKit.icon(Tiles.BETTER, 16, "", Tiles.WARN))
+		UiKit.tip(price_box, "%s is %s this hour (%d%% of the usual price). %s" % [key.capitalize(), mood[0], roundi(swing * 100.0),
+			UiKit.TIPS.swing])
+		row.add_child(price_box)
 		var buy_price: int = prices.buy * _market_lots
 		var sell_price: int = prices.sell * _market_lots
-		var buy := UiKit.button("Buy for %d" % buy_price, func() -> void: Stronghold.trade(key, _market_lots))
-		buy.icon = Tiles.texture(Tiles.COIN)
-		buy.custom_minimum_size = Vector2(124, 0)
+		var buy := UiKit.rich_button(["Buy", Tiles.COIN, str(buy_price)], func() -> void: Stronghold.trade(key, _market_lots))
 		buy.tooltip_text = "Buy %d %s for %d gold." % [amount, key, buy_price]
 		if state.gold < buy_price:
 			buy.disabled = true
@@ -1389,23 +1516,23 @@ func _market() -> void:
 		elif have + amount > cap:
 			buy.disabled = true
 			buy.tooltip_text = "No room for %d more. Upgrade the keep for bigger stores." % amount
+		elif mood[1] == "good":
+			UiKit.outline(buy)
+			buy.tooltip_text += " Cheap this hour."
 		row.add_child(buy)
-		var sell := UiKit.button("Sell for %d" % sell_price, func() -> void: Stronghold.trade(key, -_market_lots))
-		sell.icon = Tiles.texture(Tiles.COIN)
-		sell.custom_minimum_size = Vector2(116, 0)
+		var sell := UiKit.rich_button(["Sell", Tiles.COIN, str(sell_price)], func() -> void: Stronghold.trade(key, -_market_lots))
 		sell.tooltip_text = "Sell %d %s for %d gold." % [amount, key, sell_price]
 		if have < amount:
 			sell.disabled = true
 			sell.tooltip_text = "You need at least %d %s to sell." % [amount, key]
+		elif mood[1] == "warn":
+			UiKit.outline(sell)
+			sell.tooltip_text += " Dear this hour: a good time to sell."
 		row.add_child(sell)
-	_needs_button()
-	var market := StrongholdRules.single(state, "market")
-	_body.add_child(_wrapped("Items you sell from the armory pay %d%% more while the market stands." %
-		roundi(StrongholdRules.info("market", market.level).items * 100.0), UiKit.SMALL, Tiles.TEXT_DIM))
 	_tick()
 
 
-## One click to buy what the keep's next upgrade still needs (gold aside).
+## The keep's next stage and what it still lacks, with one click to buy all of it (gold aside).
 func _needs_button() -> void:
 	var state: Dictionary = Stronghold.state
 	var keep_level := StrongholdRules.keep_level(state)
@@ -1427,54 +1554,130 @@ func _needs_button() -> void:
 	if lots.is_empty():
 		return
 	var stage: String = StrongholdRules.STAGES[keep_level]
-	var b := UiKit.button("Buy what the %s still needs: %s (%d gold)" % [stage, ", ".join(words), price], func() -> void:
+	var box := UiKit.panel(Tiles.PANEL_LIGHT, 6)
+	var style := UiKit.box(Tiles.PANEL_LIGHT, 6, 6)
+	style.border_color = Tiles.GOLD
+	style.set_border_width_all(1)
+	box.add_theme_stylebox_override("panel", style)
+	_body.add_child(box)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	row.add_child(UiKit.icon(StrongholdRules.icon("keep", keep_level + 1), 26, "The keep's next stage: %s" % stage))
+	row.add_child(UiKit.icon(Tiles.UPGRADE, 16))
+	for key in lots:
+		row.add_child(UiKit.icon_text(Tiles.RESOURCE_ICONS[key], str(int(lots[key]) * StrongholdRules.MARKET_LOT), Tiles.TEXT, 18,
+			UiKit.BODY))
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	var b := UiKit.rich_button(["Buy", Tiles.COIN, str(price)], func() -> void:
 		for key in lots:
 			Stronghold.trade(key, int(lots[key])))
-	b.icon = Tiles.texture(Tiles.COIN)
-	b.size_flags_horizontal = SIZE_SHRINK_BEGIN
 	b.disabled = state.gold < price
-	b.tooltip_text = "Not enough gold for all of it." if b.disabled else "Buys in lots of %d at today's prices." % StrongholdRules.MARKET_LOT
-	_body.add_child(b)
+	b.tooltip_text = "Not enough gold for all of it." if b.disabled else \
+		"Buy what the %s still needs: %s, in lots of %d at today's prices." % [stage, ", ".join(words), StrongholdRules.MARKET_LOT]
+	row.add_child(b)
 
 
 # --- Trophy hall --------------------------------------------------------------
 
+## The trophy hall as a wall: a banner per castle (yours once taken, a dim "?" before), plaques for the uniques
+## on display (empty ones dashed, locked ones with a padlock and the hall level), the company's total bonus,
+## then the uniques in the armory with Put up.
 func _trophies() -> void:
 	var state: Dictionary = Stronghold.state
 	var slots := StrongholdRules.trophy_slots(state)
 	var shown: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return i.get("trophy", false))
+	var wall := UiKit.panel(Color(Tiles.PANEL, 0.7), 10)
+	_body.add_child(wall)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	wall.add_child(column)
+	# Banners.
+	var banners := HBoxContainer.new()
+	banners.add_theme_constant_override("separation", 28)
+	banners.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(banners)
+	var taken: Array = state.get("banners", [])
+	for location_id in WorldRules.CASTLES:
+		var place: Dictionary = WorldRules.place(location_id)
+		var hook := VBoxContainer.new()
+		hook.add_theme_constant_override("separation", 0)
+		hook.add_child(UiKit.bar(1.0, Tiles.TEXT_DIM, 44.0, 2.0))
+		var flag := Control.new()
+		flag.custom_minimum_size = Vector2(44, 34)
+		var icon := UiKit.icon(Tiles.WON, 30, "", Color.WHITE if location_id in taken else Color(Tiles.TEXT_DIM, 0.35))
+		icon.set_anchors_and_offsets_preset(PRESET_CENTER_TOP, PRESET_MODE_MINSIZE)
+		flag.add_child(icon)
+		if not location_id in taken:
+			var unknown := UiKit.label("?", UiKit.BODY, Tiles.TEXT_DIM)
+			unknown.set_anchors_and_offsets_preset(PRESET_CENTER, PRESET_MODE_MINSIZE)
+			flag.add_child(unknown)
+		hook.add_child(flag)
+		UiKit.tip(hook, "Banner of %s: %s for every fighter." % [place.get("name", location_id), StrongholdRules.bonus_text(StrongholdRules.BANNER_BONUS)]
+			if location_id in taken else "Take %s and its banner hangs here: %s for every fighter." % [place.get("name", location_id),
+			StrongholdRules.bonus_text(StrongholdRules.BANNER_BONUS)])
+		banners.add_child(hook)
+	# Plaques: what hangs, the empty places, and the places a bigger hall opens.
+	var plaques := HFlowContainer.new()
+	plaques.add_theme_constant_override("h_separation", 8)
+	plaques.add_theme_constant_override("v_separation", 8)
+	column.add_child(plaques)
+	for item in shown:
+		var plaque := VBoxContainer.new()
+		plaque.add_theme_constant_override("separation", 2)
+		var take := UiKit.rich_button([UiKit.item_icon(item, 36)], func() -> void: Stronghold.display_trophy(item.id, false))
+		UiKit.outline(take, Tiles.RARITY_COLORS.Unique)
+		take.custom_minimum_size = Vector2(64, 60)
+		take.tooltip_text = "%s: %s for every fighter.\nClick to take it down (back to the armory)." % [item.name,
+			StrongholdRules.bonus_text(StrongholdRules.trophy_bonus(item))]
+		plaque.add_child(take)
+		var bonus := _bonus_row(StrongholdRules.trophy_bonus(item), UiKit.SMALL)
+		bonus.alignment = BoxContainer.ALIGNMENT_CENTER
+		plaque.add_child(bonus)
+		plaques.add_child(plaque)
+	for i in maxi(slots - shown.size(), 0):
+		var ghost := UiKit.ghost(Vector2(64, 60), UiKit.label("+", UiKit.LARGE, Tiles.TEXT_DIM), Tiles.TEXT_DIM)
+		(ghost.get_child(1) as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ghost.tooltip_text = "An empty place. Put up a unique from the list below."
+		ghost.mouse_filter = MOUSE_FILTER_PASS
+		plaques.add_child(ghost)
+	var max_slots: int = StrongholdRules.info("trophy_hall", StrongholdRules.max_level("trophy_hall")).slots
+	for i in range(maxi(slots, shown.size()), max_slots):
+		var need := 1
+		while StrongholdRules.info("trophy_hall", need).slots <= i:
+			need += 1
+		var locked := UiKit.ghost(Vector2(64, 60), _locked_place(need), Color(Tiles.TEXT_DIM, 0.4))
+		locked.tooltip_text = "Opens with the hall at level %d." % need
+		locked.mouse_filter = MOUSE_FILTER_PASS
+		plaques.add_child(locked)
+	# What it all gives: the company = the bonuses.
 	var total := StrongholdRules.company_bonus(state)
 	if not total.is_empty():
-		_body.add_child(_wrapped("Every fighter gets: %s." % StrongholdRules.bonus_text(total), UiKit.BODY, Tiles.GOOD))
-	_body.add_child(UiKit.tip(UiKit.heading("On display (%d of %d places)" % [shown.size(), slots]), UiKit.TIPS.trophy))
-	for item in shown:
-		var card := _item_card(item)
-		var line: HBoxContainer = card.get_child(0)
-		var bonus := UiKit.label(StrongholdRules.bonus_text(StrongholdRules.trophy_bonus(item)), UiKit.SMALL, Tiles.GOOD)
-		bonus.size_flags_vertical = SIZE_SHRINK_CENTER
-		line.add_child(bonus)
-		var down := UiKit.quiet("Take down", func() -> void: Stronghold.display_trophy(item.id, false))
-		down.tooltip_text = "Back to the armory, where it can be worn or sold."
-		down.size_flags_vertical = SIZE_SHRINK_CENTER
-		line.add_child(down)
-		_body.add_child(card)
-	for i in slots - shown.size():
-		_body.add_child(UiKit.label("An empty place.", UiKit.SMALL, Tiles.TEXT_DIM))
+		var sum := HBoxContainer.new()
+		sum.add_theme_constant_override("separation", 8)
+		sum.add_child(UiKit.icon(Tiles.WARBAND, 22))
+		sum.add_child(UiKit.label("=", UiKit.BODY, Tiles.TEXT_DIM))
+		sum.add_child(_bonus_row(total, UiKit.BODY))
+		UiKit.tip(sum, "Every fighter gets: %s." % StrongholdRules.bonus_text(total))
+		column.add_child(sum)
 
-	_body.add_child(UiKit.heading("Uniques in the armory"))
 	var uniques: Array = state.armory.values().filter(func(i: Dictionary) -> bool:
 		return i.get("rarity", "") == "Unique" and not i.get("trophy", false))
 	if uniques.is_empty():
-		_body.add_child(_wrapped("No uniques waiting. Any unique you bring over from PoE2 can hang here.", UiKit.SMALL, Tiles.TEXT_DIM))
+		_body.add_child(UiKit.tip(UiKit.label("No uniques waiting", UiKit.SMALL, Tiles.TEXT_DIM),
+			"Any unique you bring over from PoE2 can hang here. %s" % UiKit.TIPS.trophy))
 	for item in uniques:
 		var card := _item_card(item)
 		var line: HBoxContainer = card.get_child(0)
-		var bonus := UiKit.label("would give " + StrongholdRules.bonus_text(StrongholdRules.trophy_bonus(item)), UiKit.SMALL, Tiles.TEXT_DIM)
+		var bonus := _bonus_row(StrongholdRules.trophy_bonus(item), UiKit.SMALL, Tiles.TEXT_DIM)
 		bonus.size_flags_vertical = SIZE_SHRINK_CENTER
 		line.add_child(bonus)
-		var put := UiKit.button("Put up", func() -> void: Stronghold.display_trophy(item.id, true))
+		var put := UiKit.rich_button([Tiles.UPGRADE, "Put up"], func() -> void: Stronghold.display_trophy(item.id, true))
 		put.size_flags_vertical = SIZE_SHRINK_CENTER
-		put.tooltip_text = "Hang it in the hall. It cannot be worn or sold while it hangs here."
+		put.tooltip_text = "Hang it in the hall: %s for every fighter. It cannot be worn or sold while it hangs here." % \
+			StrongholdRules.bonus_text(StrongholdRules.trophy_bonus(item))
 		if Stronghold.worn_by(item.id) != "":
 			put.disabled = true
 			put.tooltip_text = "Someone wears it. Take it off in the Company tab first."
@@ -1484,19 +1687,34 @@ func _trophies() -> void:
 		line.add_child(put)
 		_body.add_child(card)
 
-	_body.add_child(UiKit.tip(UiKit.heading("Banners"), UiKit.TIPS.banner))
-	var banners: Array = state.get("banners", [])
-	if banners.is_empty():
-		var first: String = WorldRules.LOCATIONS[WorldRules.CASTLES[0]].name
-		_body.add_child(_wrapped("Take a castle and its banner hangs here. %s in the Borderlands is the first." % first,
-			UiKit.SMALL, Tiles.TEXT_DIM))
-	for location_id in banners:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		_body.add_child(row)
-		row.add_child(Tiles.icon_rect(WorldRules.KIND_ICONS.castle, 24))
-		row.add_child(UiKit.label("Banner of %s" % WorldRules.place(location_id).get("name", location_id), UiKit.BODY))
-		row.add_child(UiKit.label(StrongholdRules.bonus_text(StrongholdRules.BANNER_BONUS), UiKit.SMALL, Tiles.GOOD))
+
+## Bonuses as icons and numbers: [sword] +4% [heart] +3%. The words are in the tooltip.
+func _bonus_row(bonus: Dictionary, font_size: int, color: Color = Tiles.GOOD) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 3)
+	for key in bonus:
+		row.add_child(UiKit.icon(BONUS_ICONS.get(key, Tiles.UNKNOWN), 14 if font_size <= UiKit.SMALL else 18))
+		var value := UiKit.label("+%d%%" % roundi(float(bonus[key])), font_size, color)
+		value.size_flags_vertical = SIZE_SHRINK_CENTER
+		row.add_child(value)
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(4, 0)
+		row.add_child(gap)
+	UiKit.tip(row, StrongholdRules.bonus_text(bonus))
+	return row
+
+
+func _locked_place(level: int) -> Control:
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.add_theme_constant_override("separation", 0)
+	var lock := UiKit.icon(Tiles.LOCKED, 20, "", Color(Tiles.TEXT_DIM, 0.8))
+	lock.size_flags_horizontal = SIZE_SHRINK_CENTER
+	col.add_child(lock)
+	var l := UiKit.label(str(level), UiKit.SMALL, Tiles.TEXT_DIM)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(l)
+	return col
 
 
 func _wrapped(text: String, font_size: int, color: Color) -> Label:
