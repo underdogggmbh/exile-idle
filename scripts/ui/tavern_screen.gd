@@ -1,6 +1,8 @@
 class_name TavernScreen
 extends VBoxContainer
 ## The tavern: new faces every hour, captives from raids, and the kitchen for provisions.
+## In a new game it starts burned (StrongholdRules.RUINS): then a card says so and rebuilds it, and only
+## castaways and captives wait here.
 ## Each recruit is a card: the face, Str/Dex/Int as bars, life, traits with an up or down arrow, the wage,
 ## and Hire with its price. One green Hire for the best you can afford; a Hire you cannot use shows why
 ## (the beds full, the gold short). The background's story is the face's tooltip.
@@ -14,6 +16,10 @@ var _refresh_label: Label
 var _ticker := Timer.new()
 ## The green Hire button, for the guide's beacon.
 var _guide_hire: Button
+var _ruin_box: VBoxContainer
+var _kitchen: Array = []
+var _ruin_bar: Glyph
+var _ruin_left: Label
 
 
 func _ready() -> void:
@@ -47,6 +53,9 @@ func _ready() -> void:
 		b.tooltip_text = "Buy %d provisions for %d gold.\n%s" % [amount, amount * Stronghold.PROVISION_PRICE, UiKit.TIPS.provisions]
 		b.size_flags_vertical = SIZE_SHRINK_CENTER
 		top.add_child(b)
+		_kitchen.append([b, amount])
+	_ruin_box = VBoxContainer.new()
+	add_child(_ruin_box)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
@@ -70,11 +79,22 @@ func _ready() -> void:
 
 
 func refresh() -> void:
-	_tick()
 	_guide_hire = null
 	UiKit.clear(_cards)
+	UiKit.clear(_ruin_box)
+	_ruin_bar = null
+	var ruin := StrongholdRules.is_ruin(Stronghold.state, "tavern")
+	for entry in _kitchen:
+		var b: Button = entry[0]
+		var amount: int = entry[1]
+		b.disabled = ruin
+		b.tooltip_text = "The kitchen burned with the tavern. Raids bring food until it is rebuilt." if ruin \
+			else "Buy %d provisions for %d gold.\n%s" % [amount, amount * Stronghold.PROVISION_PRICE, UiKit.TIPS.provisions]
+	if ruin:
+		_ruin_box.add_child(_ruin_card())
+	_tick()
 	var pool: Array = Stronghold.state.tavern.pool
-	if pool.is_empty():
+	if pool.is_empty() and not ruin:
 		_cards.add_child(UiKit.label("Nobody is looking for work right now.", UiKit.BODY, Tiles.TEXT_DIM))
 	# One green Hire: the strongest recruit you can afford right now.
 	var best := -1
@@ -100,7 +120,71 @@ func _tick() -> void:
 	_beds.text = "%d/%d" % [taken, Stronghold.beds()]
 	_beds.add_theme_color_override("font_color", Tiles.WARN if taken >= Stronghold.beds() else Tiles.TEXT)
 	var wait: float = Stronghold.state.tavern.next_refresh - Stronghold.state.clock
+	_refresh_label.get_parent().visible = not StrongholdRules.is_ruin(Stronghold.state, "tavern")
 	_refresh_label.text = UiKit.duration(wait)
+	var b: Dictionary = Stronghold.state.buildings.get("tavern", {})
+	if _ruin_bar != null and is_instance_valid(_ruin_bar) and not b.get("build", {}).is_empty():
+		var span: float = maxf(float(b.build.end) - float(b.build.start), 1.0)
+		_ruin_bar.set_param("fill", clampf((Stronghold.state.clock - float(b.build.start)) / span, 0.0, 1.0))
+		_ruin_left.text = UiKit.duration(float(b.build.end) - Stronghold.state.clock)
+
+
+## The burned tavern: what happened, and Rebuild with its price, or how long until it stands.
+func _ruin_card() -> Control:
+	var state: Dictionary = Stronghold.state
+	var b: Dictionary = state.buildings.tavern
+	var card := UiKit.panel(Tiles.PANEL, 14)
+	card.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	card.custom_minimum_size = Vector2(CARD_WIDTH, 0)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	card.add_child(row)
+	var picture := Control.new()
+	picture.custom_minimum_size = Vector2(72, 72)
+	picture.add_child(Tiles.icon_rect(StrongholdRules.icon("tavern"), 72, StrongholdMap.RUIN_TINT))
+	var rubble := Tiles.icon_rect(StrongholdMap.RUBBLE, 40)
+	rubble.position = Vector2(30, 36)
+	picture.add_child(rubble)
+	row.add_child(picture)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	column.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(column)
+	column.add_child(UiKit.label(StrongholdMap.RUIN_NAMES.tavern if b.build.is_empty() else "Rebuilding the tavern", UiKit.LARGE,
+		Tiles.GOLD))
+	if b.build.is_empty():
+		var why := UiKit.label("Nobody comes looking for work at a burned tavern. Rebuild it, and new faces come every hour.",
+			UiKit.BODY, Tiles.TEXT_DIM)
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(why)
+		var price := StrongholdRules.cost("tavern", 1)
+		var go := HBoxContainer.new()
+		go.add_theme_constant_override("separation", 12)
+		column.add_child(go)
+		var problem := StrongholdRules.upgrade_problem(state, "tavern")
+		var rebuild := UiKit.rich_button([Tiles.BUILDER, "Rebuild"], func() -> void: Stronghold.upgrade_building("tavern"),
+			"PrimaryButton" if problem == "" else "")
+		rebuild.disabled = problem != ""
+		rebuild.tooltip_text = problem if problem != "" else "Rebuild the tavern."
+		go.add_child(rebuild)
+		go.add_child(UiKit.cost_row(price))
+		go.add_child(UiKit.icon_text(Tiles.TIME, UiKit.duration(StrongholdRules.build_minutes("tavern", 1) * 60.0), Tiles.TEXT_DIM,
+			16, UiKit.SMALL, "", Tiles.GOLD))
+	else:
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 8)
+		column.add_child(line)
+		line.add_child(UiKit.icon(Tiles.BUILDER, 20, "", Tiles.GOLD))
+		_ruin_bar = UiKit.bar(0.0, Tiles.GOLD.darkened(0.25), 160.0, 8.0)
+		_ruin_bar.size_flags_vertical = SIZE_SHRINK_CENTER
+		line.add_child(_ruin_bar)
+		var left := UiKit.icon_text(Tiles.TIME, "", Tiles.TEXT_DIM, 16, UiKit.SMALL, "", Tiles.GOLD)
+		_ruin_left = left.get_child(1)
+		line.add_child(left)
+		var soon := UiKit.label("New faces come as soon as it stands.", UiKit.BODY, Tiles.TEXT_DIM)
+		soon.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(soon)
+	return card
 
 
 func _card(recruit: Dictionary, index: int, main: bool) -> Control:

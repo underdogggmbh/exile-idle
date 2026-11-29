@@ -46,6 +46,8 @@ var _skill_fighter := ""
 var _gem_filter := ""
 ## The Build button the guide points at, when the build list is open.
 var _guide_button: Button
+## The Rebuild button of a ruin, for the guide's "Rebuild the tavern" step.
+var _rebuild_button: Button
 var _cutting := ""
 
 
@@ -93,6 +95,10 @@ func select(target: String) -> void:
 ## Where the guide's beacon goes on this screen: the green Build button when the build list is open, else
 ## the first empty plot on the map.
 func guide_rect(step_id: String) -> Rect2:
+	if step_id == "tavern":
+		if selected == "tavern" and _rebuild_button != null and is_instance_valid(_rebuild_button) and _rebuild_button.is_visible_in_tree():
+			return _rebuild_button.get_global_rect()
+		return _map.target_rect("tavern")
 	if step_id != "build":
 		return Rect2()
 	if _guide_button != null and is_instance_valid(_guide_button) and _guide_button.is_visible_in_tree():
@@ -113,11 +119,15 @@ func select_empty_plot() -> void:
 
 
 func refresh() -> void:
+	if selected.begins_with("plot:") and Stronghold.state.buildings.has("p" + selected.trim_prefix("plot:")):
+		# Built on meanwhile (here, or by a friend in co-op): show what stands there now.
+		selected = "p" + selected.trim_prefix("plot:")
 	if selected != "" and not selected.begins_with("plot:") and selected != "armory" and not Stronghold.state.buildings.has(selected):
 		selected = ""
 	_map.selected = selected
 	_map.queue_redraw()
 	_guide_button = null
+	_rebuild_button = null
 	UiKit.clear(_body)
 	_countdowns.clear()
 	_market_label = null
@@ -399,14 +409,18 @@ func _building(building_id: String) -> void:
 	var state: Dictionary = Stronghold.state
 	var b: Dictionary = state.buildings[building_id]
 	var lvl := int(b.level)
+	# A burned tavern or fallen barracks from a new game: rebuilt like an upgrade to level 1.
+	var ruin := StrongholdRules.is_ruin(state, building_id)
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	_body.add_child(head)
-	head.add_child(Tiles.icon_rect(StrongholdRules.icon(b.kind, maxi(lvl, 1)), 40))
+	head.add_child(Tiles.icon_rect(StrongholdRules.icon(b.kind, maxi(lvl, 1)), 40,
+		StrongholdMap.RUIN_TINT if ruin and b.build.is_empty() else Color.WHITE))
 	var titles := VBoxContainer.new()
 	titles.add_theme_constant_override("separation", 2)
 	head.add_child(titles)
-	var title := UiKit.label(StrongholdRules.building_name(b.kind), UiKit.TITLE)
+	var title := UiKit.label(StrongholdMap.RUIN_NAMES.get(b.kind, "Ruin") if ruin and b.build.is_empty()
+		else StrongholdRules.building_name(b.kind), UiKit.TITLE)
 	# The building's story is the title's tooltip; the panel shows what it does as icons.
 	UiKit.tip(title, StrongholdRules.BUILDINGS[b.kind].text)
 	titles.add_child(title)
@@ -418,9 +432,13 @@ func _building(building_id: String) -> void:
 	level_row.add_child(level_pips)
 	if b.kind == "keep":
 		level_row.add_child(UiKit.label(StrongholdRules.stage(state), UiKit.SMALL, Tiles.GOLD))
-	UiKit.tip(level_row, "Level %d of %d" % [lvl, StrongholdRules.max_level(b.kind)] if lvl > 0 else "Being built")
+	UiKit.tip(level_row, "Level %d of %d" % [lvl, StrongholdRules.max_level(b.kind)] if lvl > 0
+		else ("A ruin" if ruin else "Being built"))
 	if lvl > 0:
 		_body.add_child(_effects(b.kind, lvl, 0))
+	elif ruin:
+		_body.add_child(_wrapped(StrongholdRules.effect_text(b.kind, 0), UiKit.BODY, Tiles.TEXT_DIM))
+		_body.add_child(_effects(b.kind, 0, 0))
 
 	if StrongholdRules.BUILDINGS[b.kind].has("makes") and lvl > 0:
 		_body.add_child(_workers_row(building_id))
@@ -450,7 +468,7 @@ func _building(building_id: String) -> void:
 		var column := VBoxContainer.new()
 		column.add_theme_constant_override("separation", 6)
 		next_box.add_child(column)
-		column.add_child(_effects(b.kind, lvl + 1, lvl))
+		column.add_child(_effects(b.kind, lvl + 1, lvl, false, ruin))
 		var price_row := HBoxContainer.new()
 		price_row.add_theme_constant_override("separation", 12)
 		column.add_child(price_row)
@@ -461,10 +479,13 @@ func _building(building_id: String) -> void:
 			price_row.add_child(blocks)
 		# While the walls may fall, Pay is the one green button: Upgrade stays plain.
 		var raid_first: bool = not state.raid.incoming.is_empty() and float(state.raid.incoming.hold) < RaidRules.HOLD_ENOUGH
-		var upgrade := UiKit.rich_button([Tiles.UPGRADE, "Upgrade"], func() -> void: Stronghold.upgrade_building(building_id),
-			"" if raid_first else "PrimaryButton")
+		var upgrade := UiKit.rich_button([Tiles.BUILDER if ruin else Tiles.UPGRADE, "Rebuild" if ruin else "Upgrade"],
+			func() -> void: Stronghold.upgrade_building(building_id), "" if raid_first else "PrimaryButton")
 		upgrade.disabled = problem != ""
-		upgrade.tooltip_text = "Upgrade to level %d." % (lvl + 1) if problem == "" else problem
+		upgrade.tooltip_text = problem if problem != "" else ("Rebuild the %s." % StrongholdRules.building_name(b.kind).to_lower()
+			if ruin else "Upgrade to level %d." % (lvl + 1))
+		if ruin:
+			_rebuild_button = upgrade
 		upgrade.custom_minimum_size = Vector2(200, 40)
 		upgrade.size_flags_horizontal = SIZE_SHRINK_BEGIN
 		column.add_child(upgrade)
@@ -1894,8 +1915,11 @@ func _construction(building_id: String) -> Control:
 	var cancel := UiKit.quiet("Cancel", func() -> void: Stronghold.cancel_build(building_id))
 	cancel.tooltip_text = "Stop and get back everything it cost."
 	row.add_child(cancel)
-	box.tooltip_text = "Building the %s" % StrongholdRules.building_name(b.kind).to_lower() if int(b.level) == 0 \
-		else "Upgrading the %s to level %d" % [StrongholdRules.building_name(b.kind).to_lower(), to]
+	var what := StrongholdRules.building_name(b.kind).to_lower()
+	if int(b.level) == 0:
+		box.tooltip_text = ("Rebuilding the %s" if int(b.plot) < 0 else "Building the %s") % what
+	else:
+		box.tooltip_text = "Upgrading the %s to level %d" % [what, to]
 	_countdowns.append({"building": building_id, "bar": bar, "label": left.get_child(1)})
 	_tick()
 	return box
@@ -1944,7 +1968,8 @@ func _blocks(kind: String, to: int, price: Dictionary) -> Control:
 
 ## A building's effects as icons and numbers. With `before` > 0 it shows the change: the old value, a gold
 ## chevron and the new value in gold.
-func _effects(kind: String, lvl: int, before: int, compact: bool = false) -> Control:
+## from_ruin: the change from a ruin (before 0) to its first level, with the ruin's numbers as the old values.
+func _effects(kind: String, lvl: int, before: int, compact: bool = false, from_ruin: bool = false) -> Control:
 	var flow: Container
 	if compact:
 		flow = HBoxContainer.new()
@@ -1964,7 +1989,7 @@ func _effects(kind: String, lvl: int, before: int, compact: bool = false) -> Con
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 4)
 		chip.add_child(UiKit.icon(stat.icon, 16 if compact else 20))
-		var changed: bool = before > 0 and (not old.has(stat.key) or not is_equal_approx(float(old[stat.key].num), float(stat.num)))
+		var changed: bool = (before > 0 or from_ruin) and (not old.has(stat.key) or not is_equal_approx(float(old[stat.key].num), float(stat.num)))
 		if changed and old.has(stat.key):
 			chip.add_child(UiKit.label(str(old[stat.key].value), UiKit.BODY, Tiles.TEXT_DIM))
 			chip.add_child(UiKit.icon(Tiles.BETTER, 14, "", Tiles.GOLD))

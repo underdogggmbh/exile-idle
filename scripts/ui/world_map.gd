@@ -31,6 +31,9 @@ const REGION_LOOK := {
 ## The gate drawn over a closed region.
 const GATE := Vector2i(3, 3)
 const HOME_WORDS := {"borderlands": "Home", "marches": "Road from Redcliff", "peaks": "Road from Blackfort"}
+## The Borderlands' coast: the sea down the west edge, where the ship broke (the wreck is there).
+const COAST_FROM := 5
+const SEA_COLOR := Color8(44, 66, 112)
 const LABEL_SIZE := 15
 
 var selected := ""
@@ -82,6 +85,8 @@ func _draw() -> void:
 	_scale = minf(size.x / full.x, size.y / full.y)
 	_offset = ((size - full * _scale) / 2.0).floor()
 	draw_set_transform(_offset, 0.0, Vector2(_scale, _scale))
+	if region == "borderlands":
+		_draw_coast()
 	for deco in _decorations:
 		_tile(deco.cell, deco.tile, REGION_LOOK[region].tint)
 
@@ -113,6 +118,12 @@ func _draw() -> void:
 		if not open:
 			_tile(cell, icon, Color(1, 1, 1, 0.3))
 			_tile(cell, Tiles.LOCKED, Color.WHITE, Vector2(CELL * 0.3, CELL * 0.3), 0.42)
+			_label(cell, loc.name, Tiles.TEXT_DIM)
+			continue
+		if Stronghold.cleared(location_id):
+			# A one-fight place after its fight: dim, with your flag, nothing more to take.
+			_tile(cell, icon, Color(0.6, 0.58, 0.6, 0.6))
+			_tile(cell, Tiles.WON, Color.WHITE, Vector2(-CELL * 0.18, -CELL * 0.2), 0.5)
 			_label(cell, loc.name, Tiles.TEXT_DIM)
 			continue
 		_draw_loot_fill(cell, icon, float(place.plunder))
@@ -271,6 +282,27 @@ func _tile(cell: Vector2i, tile: Vector2i, tint: Color = Color.WHITE, offset: Ve
 	draw_texture_rect_region(Tiles.SHEET, Rect2(Vector2(cell) * CELL + offset, Vector2(s, s)), Tiles.region(tile), tint)
 
 
+## The sea down the west edge: deep water, a few still wave lines, and a pale line of surf along the sand.
+func _draw_coast() -> void:
+	var top := COAST_FROM * CELL + CELL * 0.3
+	var bottom := ROWS * CELL
+	var shore := PackedVector2Array()
+	var y := top
+	while y < bottom + 12.0:
+		var reach := clampf((y - top) / CELL, 0.0, 1.0)
+		shore.append(Vector2(CELL * reach * (0.62 + 0.22 * sin(y * 0.021) + 0.08 * sin(y * 0.09)), minf(y, bottom)))
+		y += 12.0
+	var sea := PackedVector2Array([Vector2(0, top)])
+	sea.append_array(shore)
+	sea.append(Vector2(0, bottom))
+	draw_colored_polygon(sea, SEA_COLOR)
+	for i in 9:
+		var wave_y := top + CELL * (1.0 + i * 0.8)
+		var x := 4.0 + float((i * 7) % 14)
+		draw_line(Vector2(x, wave_y), Vector2(x + 12, wave_y), Color(SEA_COLOR.lightened(0.35), 0.6), 2.0)
+	draw_polyline(shore, Color(Tiles.TEXT, 0.4), 3.0)
+
+
 ## Where a place is on screen, for the guide's beacon. Empty when it is in another region.
 func place_rect(location_id: String) -> Rect2:
 	if not WorldRules.LOCATIONS.has(location_id) or WorldRules.region_of(location_id) != region or not is_visible_in_tree():
@@ -297,6 +329,8 @@ func _tooltip(location_id: String) -> String:
 	var loc: Dictionary = WorldRules.LOCATIONS[location_id]
 	if not Stronghold.location_open(location_id):
 		return "%s, tier %d\nLocked. %s" % [loc.name, loc.tier, Stronghold.locked_reason(location_id)]
+	if Stronghold.cleared(location_id):
+		return "%s\nPicked clean. Nothing is left here to fight for." % loc.name
 	var diff := Stronghold.difficulty(location_id)
 	var place: Dictionary = Stronghold.state.world[location_id]
 	var lines := "%s, tier %d: looks %s\n%s" % [loc.name, loc.tier, diff.word.to_lower(), loc.text]
@@ -332,6 +366,9 @@ func _build_decorations() -> void:
 			blocked[loc.cell + Vector2i(dx, 1)] = true
 		blocked[loc.cell] = true
 		blocked[loc.cell + Vector2i(0, -1)] = true
+	if region == "borderlands":
+		for y in range(COAST_FROM, ROWS):
+			blocked[Vector2i(0, y)] = true
 	var forest: Vector2i = WorldRules.LOCATIONS[REGION_LOOK[region].forest].cell
 	for y in ROWS:
 		for x in COLS:

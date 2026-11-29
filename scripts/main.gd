@@ -1,6 +1,7 @@
 extends Control
 ## Main screen, top to bottom: the top bar, the status strip (next step, warbands out, what waits),
 ## the screen of the current tab, and the news bar. Nothing ever pops up over the screens on its own.
+## Every start opens on the title screen (TitleScreen) over it; a new game plays the story (StoryIntro) first.
 ## Items from the Ctrl+B helper (or the paste button) land in the armory.
 ## F8 cycles a test speed so raids and healing can be tried quickly. Keys 1 to 4 switch tabs.
 
@@ -16,6 +17,8 @@ var _news: NewsBar
 var _feed: NewsFeed
 var _beacon: Beacon
 var _screens := {}
+## Off for screenshot runs that start straight in the game.
+var show_title := true
 
 
 func _ready() -> void:
@@ -76,7 +79,45 @@ func _ready() -> void:
 	Stronghold.item_arrived.connect(_on_item_arrived)
 	_on_tab("Company")
 	_strip.refresh()
-	_welcome_back.call_deferred()
+	if show_title:
+		var title := TitleScreen.new()
+		title.closed.connect(_on_title_closed)
+		add_child(title)
+	else:
+		_welcome_back.call_deferred()
+
+
+func _on_title_closed(how: String) -> void:
+	match how:
+		"continue", "hosting":
+			_welcome_back()
+		"new":
+			_on_tab("Company")
+			_story("Begin")
+		"joined":
+			# A friend's first time: the story first, so they know what this place is.
+			if not Settings.intro_seen:
+				_story("Join in")
+	_beacon.update.call_deferred()
+
+
+## The story in five pictures; the guide's first step waits behind it.
+func _story(last_words: String) -> void:
+	var story := StoryIntro.new()
+	story.last_words = last_words
+	story.finished.connect(func() -> void:
+		Settings.set_intro_seen(true)
+		go({"tab": "Company"})
+		_beacon.update.call_deferred())
+	add_child(story)
+
+
+## True while the title screen or the story covers the game.
+func covered() -> bool:
+	for child in get_children():
+		if child is TitleScreen or child is StoryIntro:
+			return true
+	return false
 
 
 ## Goes where a link points: {"tab", "fighter", "location", "reports", "expeditions", "building", "empty_plot",
@@ -103,7 +144,7 @@ func go(link: Dictionary) -> void:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
+	if not (event is InputEventKey and event.pressed and not event.echo) or covered():
 		return
 	if event.keycode == KEY_F8 and Stronghold.net_role != "client":
 		var index := TEST_SPEEDS.find(Stronghold.time_scale)
@@ -130,13 +171,16 @@ func _on_guide(_guide: Dictionary) -> void:
 ## control once the tab is open. Goals stay calm: the strip names them, nothing blinks.
 func _guide_rect() -> Rect2:
 	var guide: Dictionary = _strip.guide
-	if Settings.guide_hidden or guide.get("kind", "") != "step" or _feed.visible:
+	if Settings.guide_hidden or guide.get("kind", "") != "step" or _feed.visible or covered():
 		return Rect2()
 	for child in get_children():
 		if child is Modal:
 			return Rect2()
 	if guide.id == "item":
 		return _top.keycap_rect()
+	# Waiting for a warband: nothing to click until their report is in.
+	if guide.id == "report" and not Stronghold.state.reports.any(func(r: Dictionary) -> bool: return not r.read):
+		return Rect2()
 	var tab: String = guide.link.tab
 	if guide.id == "report" and _top.current_tab != tab:
 		var chip := _strip.chip_rect("reports")

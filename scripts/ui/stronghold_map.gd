@@ -149,8 +149,15 @@ func _draw() -> void:
 
 
 ## A building: its icon, its name with level pips, and while it is built, scaffolding and a ring.
+## A ruin (a core building at level 0) is charred and broken, with its name saying so, until it is rebuilt.
 func _draw_building(b: Dictionary, _target: String, cell: Vector2i) -> void:
 	var building_new := int(b.level) == 0
+	if building_new and int(b.plot) < 0 and b.build.is_empty():
+		_tile(cell, StrongholdRules.icon(b.kind, 1), RUIN_TINT)
+		_tile(cell, RUBBLE, Color.WHITE, Vector2(-CELL * 0.15, CELL * 0.35), 0.6)
+		_tile(cell, RUBBLE, Color(1, 1, 1, 0.85), Vector2(CELL * 0.55, CELL * 0.4), 0.5)
+		_label(cell, RUIN_NAMES.get(b.kind, "Ruin"), Tiles.TEXT_DIM)
+		return
 	_tile(cell, StrongholdRules.icon(b.kind, maxi(1, int(b.level))), Color(1, 1, 1, 0.35) if building_new else Color.WHITE)
 	if building_new:
 		_tile(cell, Tiles.SCAFFOLD, Color(1, 1, 1, 0.85))
@@ -184,6 +191,9 @@ func _draw_fire() -> void:
 ## For an hour after an attack, the road outside the gate shows how it went: bones and a sack after the walls held,
 ## rubble and a dark gate after the raiders broke in.
 const AFTERMATH_SECONDS := 3600.0
+## Ruins from a new game (StrongholdRules.RUINS): charred, and named for what happened to them.
+const RUIN_TINT := Color(0.42, 0.36, 0.38, 0.9)
+const RUIN_NAMES := {"tavern": "Burned Tavern", "barracks": "Fallen Barracks"}
 const BONES := Vector2i(0, 15)
 const RUBBLE := Vector2i(2, 0)
 
@@ -419,6 +429,11 @@ func _tooltip(target: String) -> String:
 			return "Empty plot. You can afford to build here now: click to pick a building."
 		return "Empty plot. Click to see what you can build here."
 	var b: Dictionary = state.buildings[target]
+	if StrongholdRules.is_ruin(state, target):
+		var ruin := "%s\n%s" % [RUIN_NAMES.get(b.kind, "Ruin"), StrongholdRules.effect_text(b.kind, 0)]
+		if b.build.is_empty():
+			return ruin + "\nClick to rebuild it."
+		return ruin + "\nRebuilt in %s." % UiKit.duration(float(b.build.end) - state.clock)
 	var text := "%s, level %d of %d\n%s" % [StrongholdRules.building_name(b.kind), b.level, StrongholdRules.max_level(b.kind),
 		StrongholdRules.effect_text(b.kind, maxi(1, int(b.level)))]
 	if b.kind == "keep":

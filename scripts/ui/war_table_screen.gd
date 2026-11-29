@@ -122,11 +122,14 @@ func _ready() -> void:
 ## the first unread report, or the Reports tab.
 func guide_rect(step_id: String) -> Rect2:
 	match step_id:
-		"raid":
-			if _view == "place" and selected == "millbrook" and _send_button != null and is_instance_valid(_send_button):
+		"raid", "shore":
+			var target := "millbrook" if step_id == "raid" else "shore"
+			if _view == "place" and selected == target and _send_button != null and is_instance_valid(_send_button):
 				return _send_button.get_global_rect()
-			return _map.place_rect("millbrook")
+			return _map.place_rect(target)
 		"report":
+			if not Stronghold.state.reports.any(func(r: Dictionary) -> bool: return not r.read):
+				return Rect2()
 			if _view == "reports" and _unread_card != null and is_instance_valid(_unread_card):
 				return _unread_card.get_global_rect()
 			if _view != "reports":
@@ -236,6 +239,20 @@ func _build_place() -> void:
 		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_body.add_child(why)
 		return
+	# A one-fight place (the wreck): picked clean once taken, and one warband at a time.
+	if loc.get("once", false):
+		if Stronghold.cleared(selected):
+			_body.add_child(UiKit.icon_text(Tiles.WON, "Picked clean. Nothing is left here to fight for.", Tiles.TEXT_DIM, 20,
+				UiKit.BODY))
+			return
+		if Stronghold.run_to(selected):
+			_body.add_child(UiKit.icon_text(Tiles.WARBAND, "Your warband is on its way. The report comes when they are back.",
+				Tiles.TEXT_DIM, 20, UiKit.BODY, "", Tiles.GOLD))
+			return
+		var note := UiKit.label("One fight only. Nobody here strikes back.", UiKit.SMALL, Tiles.TEXT_DIM)
+		UiKit.tip(note, "Once the drowned are gone, the wreck is yours to strip. The drowned hold no grudge, so no raiders "
+			+ "come from here. %s" % UiKit.TIPS.raid)
+		_body.add_child(note)
 
 	# Loot: the sack with how much is left (a bar that refills), then what a win brings.
 	var loot_row := HBoxContainer.new()
@@ -913,11 +930,23 @@ func _report_card(report: Dictionary, open: bool, index: int) -> Control:
 			column.add_child(l)
 	else:
 		_report_picture(report, column)
+	# Somebody new from this fight: the survivor from the wreck.
+	var joined: Dictionary = report.get("joined", {})
+	if not joined.is_empty():
+		var who := HBoxContainer.new()
+		who.add_theme_constant_override("separation", 8)
+		column.add_child(who)
+		who.add_child(UiKit.portrait({"background": joined.background, "name": joined.name, "level": 1}, 32, true))
+		var first := str(joined.name).split(" ")[0]
+		who.add_child(UiKit.label("%s crawled out of the wreck%s" % [first, ": waits at the tavern" if joined.get("waits", false)
+			else " and joins you"], UiKit.BODY, Tiles.GOOD))
 
 	if defense:
 		return card
 	var again: Array = report.members.filter(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
-	if again.size() == report.members.size() and Stronghold.location_open(report.location):
+	if Stronghold.cleared(report.location):
+		pass
+	elif again.size() == report.members.size() and Stronghold.location_open(report.location):
 		# Green only when sending them again looks safe.
 		var chance: float = Stronghold.difficulty(report.location, report.members).chance
 		if Stronghold.state.world.get(report.location, {}).get("scouted", false):

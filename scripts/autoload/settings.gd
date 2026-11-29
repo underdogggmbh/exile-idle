@@ -22,8 +22,11 @@ var _seen := {"own": 0}
 var learned_chips := {}
 ## This player's name in co-op ("Found by", who did what). Empty: the PC's user name.
 var player_name := ""
-## The address of the last stronghold this PC joined, to offer it again.
+## The address of the last stronghold this PC joined, and its host's name, to offer it again.
 var last_host := ""
+var last_host_name := ""
+## The story at the start was shown on this PC (it plays once; the title screen replays it).
+var intro_seen := false
 ## "host" or "join" while this PC plays together: the game picks it up again after a restart (a crash, a
 ## pull of a new build), so the LAN session goes on by itself. "" after Stop hosting, Leave or Play alone.
 var coop_mode := ""
@@ -43,6 +46,8 @@ func _ready() -> void:
 			learned_chips[str(chip_id)] = true
 		player_name = str(_file.get_value("coop", "player_name", ""))
 		last_host = str(_file.get_value("coop", "last_host", ""))
+		last_host_name = str(_file.get_value("coop", "last_host_name", ""))
+		intro_seen = bool(_file.get_value("ui", "intro_seen", false))
 		coop_mode = str(_file.get_value("coop", "mode", ""))
 	_place_window.call_deferred()
 
@@ -84,8 +89,15 @@ func set_player_name(value: String) -> void:
 	save()
 
 
-func set_last_host(value: String) -> void:
+func set_last_host(value: String, host_player: String = "") -> void:
 	last_host = value
+	if host_player != "":
+		last_host_name = host_player
+	save()
+
+
+func set_intro_seen(value: bool) -> void:
+	intro_seen = value
 	save()
 
 
@@ -125,6 +137,8 @@ func save() -> void:
 	_file.set_value("ui", "learned_chips", learned_chips.keys())
 	_file.set_value("coop", "player_name", player_name)
 	_file.set_value("coop", "last_host", last_host)
+	_file.set_value("coop", "last_host_name", last_host_name)
+	_file.set_value("ui", "intro_seen", intro_seen)
 	_file.set_value("coop", "mode", coop_mode)
 	if _window_managed():
 		var window := get_window()

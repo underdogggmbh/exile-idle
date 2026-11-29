@@ -95,6 +95,10 @@ static func _words(state: Dictionary, step: Dictionary) -> Array:
 	var text: String = step.text
 	var short: String = step.short
 	match step.id:
+		"report":
+			if not state.reports.any(func(r: Dictionary) -> bool: return not r.read) and not state.runs.is_empty():
+				text = "Your warband is out. Their report comes when they are back"
+				short = "Wait for the report"
 		"hire":
 			if StrongholdRules.is_ruin(state, "tavern"):
 				text = "Hire a fighter once the tavern stands again"

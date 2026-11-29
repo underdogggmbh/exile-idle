@@ -10,6 +10,7 @@ extends Node
 ## While the Play together panel is open, the other PC listens and lists the hosts it hears, one click to join.
 ## Typing the host's address works too. Lost hosts are retried every few seconds.
 ##
+## After a restart the title screen offers to pick the session up again (resume_mode, resume).
 ## Command line for tests: `-- --host` or `-- --join 192.168.1.20`, and `--port=N` to use another port.
 
 signal status_changed
@@ -72,15 +73,30 @@ func _ready() -> void:
 	elif "--join" in args:
 		var i := args.find("--join")
 		join.call_deferred(args[i + 1] if i + 1 < args.size() else "127.0.0.1")
-	elif not _test_run():
-		# Picks the LAN session up again after a restart: host again, or keep trying the last host.
-		if Settings.coop_mode == "host":
+
+
+## The LAN session this PC was in when the game last closed: "host", "join" or "".
+func resume_mode() -> String:
+	if Settings.coop_mode == "join" and Settings.last_host != "":
+		return "join"
+	if Settings.coop_mode == "host":
+		return "host"
+	return ""
+
+
+## Picks that session up again (the title screen's Continue): host again, or keep trying the last host
+## every few seconds until it answers.
+func resume() -> void:
+	match resume_mode():
+		"host":
 			host()
-		elif Settings.coop_mode == "join" and Settings.last_host != "":
+		"join":
+			leave()
 			Stronghold.save_game()
 			address = Settings.last_host
 			status = "lost"
 			_retry = 0.0
+			status_changed.emit()
 
 
 func _process(delta: float) -> void:
@@ -304,6 +320,7 @@ func _welcome(host_player: String, your_name: String, data: PackedByteArray, che
 	status = "joined"
 	if not _test_run():
 		Settings.set_coop_mode("join")
+		Settings.set_last_host(address, host_player)
 	Stronghold.forward_action = _send_action
 	Settings.start_joined_news(int(state.news[0].id) if not state.get("news", []).is_empty() else 0)
 	Stronghold.mirror_full(state, your_name)

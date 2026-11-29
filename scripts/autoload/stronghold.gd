@@ -35,7 +35,7 @@ const STARTING_RESOURCES := {"provisions": 60, "timber": 50, "stone": 0, "iron":
 const STARTING_COMPANY := ["farmhand", "poacher", "witch"]
 ## A new game as the story tells it (new_game): one castaway, a burned tavern and barracks, a little food,
 ## no timber. The wreck on the shore gives the timber to rebuild, and a second survivor.
-const OPENING := {"gold": 80.0, "resources": {"provisions": 20, "timber": 0, "stone": 0, "iron": 0}, "company": ["castaway"]}
+const OPENING := {"gold": 100.0, "resources": {"provisions": 20, "timber": 0, "stone": 0, "iron": 0}, "company": ["castaway"]}
 ## For a player with no PoE2 item at hand yet: a plain club from the wreck (take_club), read like a Ctrl+B copy.
 const CLUB_TEXT := "Item Class: One Hand Maces\nRarity: Normal\nWooden Club\n--------\nPhysical Damage: 6-10\n" \
 	+ "Critical Hit Chance: 5.00%\nAttacks per Second: 1.45\n--------\nRequires: Level 1\n--------\nItem Level: 1"
@@ -71,6 +71,10 @@ var away_report := {}
 var _save_timer := 0.0
 ## Tests and screenshot scripts (run with -s) never read or write the player's real save.
 var _test_run := "-s" in OS.get_cmdline_args() or "--script" in OS.get_cmdline_args()
+## Test runs: what has_save() answers.
+var pretend_saved := false
+## On a first start the title screen holds saves back: a stronghold nobody chose yet is never written down.
+var hold_saves := false
 var _last_texts := {}
 var _rng := RandomNumberGenerator.new()
 var _difficulty_cache := {}
@@ -98,8 +102,11 @@ func _load_or_start() -> void:
 		state = new_game()
 
 
-## True when this PC has a stronghold saved (the title screen offers Continue).
+## True when this PC has a stronghold saved (the title screen offers Continue). Test runs never look at the
+## real file: they set pretend_saved.
 func has_save() -> bool:
+	if _test_run:
+		return pretend_saved
 	return FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(SAVE_PATH + ".tmp")
 
 
@@ -2128,6 +2135,8 @@ func _dismiss(fighter_id: String) -> Dictionary:
 		return {"ok": false}
 	if state.fighters[fighter_id].status == "run":
 		return {"ok": false, "reason": "Wait until they are back from the raid."}
+	if state.fighters.size() <= 1:
+		return {"ok": false, "reason": "They are all the company you have."}
 	var gone: String = state.fighters[fighter_id].name
 	state.fighters.erase(fighter_id)
 	_news("%s left the company. Their gear stays in the armory." % gone, "info", {"tab": "Company"})
@@ -2306,6 +2315,8 @@ func _finish_run(run_id: String) -> void:
 		"at": state.clock, "read": false,
 	}
 	report.merge(_report_extras(result, loc))
+	if not survivor.is_empty():
+		report.joined = {"name": survivor.name, "background": "castaway", "waits": not survivor.joined}
 	state.reports.push_front(report)
 	if state.reports.size() > MAX_REPORTS:
 		state.reports.resize(MAX_REPORTS)
@@ -2321,7 +2332,7 @@ func _finish_run(run_id: String) -> void:
 	var text := headline + (": " + ", ".join(loot_words) if not loot_words.is_empty() else ", no loot")
 	text += "." if wounded == 0 else ". %s wounded." % ("1 fighter" if wounded == 1 else "%d fighters" % wounded)
 	var again := {}
-	if on_map:
+	if on_map and not cleared(run.location):
 		again = {"label": "Send again", "type": "send_run", "location": run.location, "members": run.members.duplicate(true)}
 	var parts: Array = [["icon", {"victory": "won", "retreat": "warning", "defeat": "lost"}[result.outcome]], ["text", loc.name]]
 	for key in run.loot:
@@ -2335,7 +2346,7 @@ func _finish_run(run_id: String) -> void:
 		_news("%s crawled out of the wreck. %s" % [survivor.name, "Another pair of hands for the company." if survivor.joined
 			else "No bed is free, so they wait at the tavern."], "info",
 			{"tab": "Company", "fighter": survivor.id} if survivor.joined else {"tab": "Tavern"}, {},
-			[["face", "castaway", _first(survivor.name)], ["word", "survived", "good"]])
+			[["face", "castaway", _first(survivor.name)], ["word", "joined" if survivor.joined else "waits at the tavern", "good"]])
 	run_finished.emit(report)
 
 
@@ -2531,7 +2542,13 @@ func start_new_game(stronghold_name: String = "") -> void:
 		return
 	if FileAccess.file_exists(SAVE_PATH) and not _test_run:
 		_keep_aside(SAVE_PATH, "before-new")
+	# News numbers go on from the old stronghold, so what this PC has seen still lines up.
+	var news_from := int(state.get("next_news_id", 1))
+	hold_saves = false
 	state = new_game(stronghold_name)
+	for entry in state.news:
+		entry.id = int(entry.id) + news_from - 1
+	state.next_news_id = int(state.next_news_id) + news_from - 1
 	away_report = {}
 	_glance_last = ""
 	time_scale = 1.0
@@ -2560,7 +2577,7 @@ func reset() -> void:
 ## Once an hour the old save is kept as stronghold.bak.json before it is replaced.
 func save_game(path: String = SAVE_PATH) -> void:
 	_save_timer = 0.0
-	if (_test_run and path == SAVE_PATH) or net_role == "client":
+	if (_test_run and path == SAVE_PATH) or net_role == "client" or (hold_saves and path == SAVE_PATH):
 		return
 	state.last_tick = Time.get_unix_time_from_system()
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)

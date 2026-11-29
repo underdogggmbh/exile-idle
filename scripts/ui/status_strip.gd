@@ -108,6 +108,14 @@ func _build_guide() -> void:
 		var skulls := UiKit.danger_skulls(diff.word, 16)
 		skulls.size_flags_vertical = SIZE_SHRINK_CENTER
 		_guide_box.add_child(skulls)
+	if guide.id == "item" and int(Stronghold.state.stats.get("club", 0)) == 0:
+		# No PoE2 item at hand yet (PoE2 not started, a fresh character): the wreck's club, so nobody waits.
+		var club := UiKit.rich_button([Tiles.CLASS_ICONS["One Hand Maces"], "Or take a club"], func() -> void: Stronghold.take_club(),
+			"QuietButton")
+		club.tooltip_text = "No PoE2 item at hand yet? Take a plain wooden club from the wreck.\n%s still brings better gear any time." \
+			% ItemBridge.hotkey
+		club.size_flags_vertical = SIZE_SHRINK_CENTER
+		_guide_box.add_child(club)
 	var hide := UiKit.quiet("", func() -> void:
 		Settings.set_guide_hidden(true)
 		_last_guide = {}

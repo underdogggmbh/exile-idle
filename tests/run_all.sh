@@ -24,16 +24,18 @@ if tests/coop_check.sh "$GODOT"; then
 else
 	status=1
 fi
-# The layout check: the screenshot walk, headless, fails if anything reaches past the 1280 px the game is laid out in.
-log="$(mktemp)"
-timeout -s KILL 300 "$GODOT" --headless --path . -s res://tests/screenshot.gd -- --check >"$log" 2>&1
-code=$?
-if [ $code -ne 0 ] || grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
-	echo "FAIL layout (exit $code)"
-	grep -E "PAST THE EDGE|SCRIPT ERROR|Parse Error" "$log" | head -20
-	status=1
-else
-	echo "ok   layout"
-fi
-rm -f "$log"
+# The layout check: the screenshot walks, headless, fail if anything reaches past the 1280 px the game is laid out in.
+for walk in screenshot screenshot_opening; do
+	log="$(mktemp)"
+	timeout -s KILL 300 "$GODOT" --headless --path . -s "res://tests/$walk.gd" -- --check >"$log" 2>&1
+	code=$?
+	if [ $code -ne 0 ] || grep -qE "SCRIPT ERROR|Parse Error" "$log"; then
+		echo "FAIL layout $walk (exit $code)"
+		grep -E "PAST THE EDGE|SCRIPT ERROR|Parse Error" "$log" | head -20
+		status=1
+	else
+		echo "ok   layout $walk"
+	fi
+	rm -f "$log"
+done
 exit $status

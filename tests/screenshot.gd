@@ -43,6 +43,8 @@ func _initialize() -> void:
 	_hold.away_report = {}
 	_hold.advance(1.0)
 	_main = load("res://scenes/main.tscn").instantiate()
+	# This walk starts in the game; tests/screenshot_opening.gd shows the title, the story and the first steps.
+	_main.show_title = false
 	root.add_child(_main)
 
 

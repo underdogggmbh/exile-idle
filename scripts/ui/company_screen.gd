@@ -358,6 +358,9 @@ func _refresh_fighter() -> void:
 		left_column.add_child(best)
 	left_column.add_child(_perk_list(f))
 	body.add_child(_stat_sheet(stats, preview))
+	# Nobody dismisses the last fighter: the company would be gone.
+	if Stronghold.state.fighters.size() <= 1:
+		return
 	var first := _first(f.name)
 	var dismiss := UiKit.danger("Dismiss %s" % first, func() -> void:
 		Modal.ask(self, "Dismiss %s?" % first,
