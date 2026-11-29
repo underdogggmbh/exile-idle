@@ -13,7 +13,9 @@ time, and his eyes are on PoE2. Does he get it, and does it stay out of PoE2's w
 All P1 and P2 findings are fixed, plus P3 items 25 and 27, the save findings and the test runner.
 Still open:
 
-- **26** (warn on low resists for the chosen place) is not built yet.
+- **26** (warn on low resists for the chosen place) is in since Nov 29: under each element they deal, the
+  picked warband's average resistance, with a warning sign when it is under 30% against a quarter or more
+  of their damage.
 - **7** was done a little differently: every sale can be undone from the news, so only uniques ask first.
   Dismiss always asks.
 - **Legacy code** (`ItemRules` buildings, `StrongholdRules` economy, `MapView`) goes in phase 3 as planned.

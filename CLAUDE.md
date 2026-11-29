@@ -20,7 +20,9 @@ Check every UI change against these pillars (details and open fixes in `docs/UX_
 ## How the pieces fit
 
 - `tools/poe-hotkey/` (Go, Windows only): global Ctrl+B while PoE is focused, sends Ctrl+C, restores the clipboard,
-  forwards item text over localhost UDP 47811. Built into `bin/poe-hotkey.exe`, started by the game.
+  forwards item text over localhost UDP 47811. Built into `bin/poe-hotkey.exe`, started by the game. The export
+  packs it into the game (`export_presets.cfg` includes it); `ItemBridge` writes it to the user folder and starts
+  it from there, so the exported `ExileIdle.exe` is the only file a player needs.
 - `scripts/autoload/item_bridge.gd`: starts the helper, receives items, parses them.
 - `scripts/items/`: `poe_item_parser.gd` reads PoE item text, `item_stats.gd` turns mods into stats
   (PoE local vs global rules), `item_rules.gd` values items.
@@ -101,6 +103,7 @@ godot --path . -- --host   /   godot --path . -- --join 127.0.0.1    # try co-op
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
+mkdir -p build/windows && godot --headless --export-release "Windows Desktop" build/windows/ExileIdle.exe   # one .exe
 ```
 
 Always wrap headless runs in `timeout`. Test files extend `tests/test_base.gd` and put their checks in

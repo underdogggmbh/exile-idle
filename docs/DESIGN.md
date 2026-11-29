@@ -143,7 +143,7 @@ and shows a mirror the host keeps up to date. How to start it at the LAN: `docs/
 3. Resources, construction with timers, plots, keep, farm, lumber camp, quarry, infirmary (done)
 4. Forge, market, trophy hall, regions 2 and 3, waystone expeditions (done)
 5. Walls and raids, library (done); LAN co-op (done)
-6. Dec 11: test with real 1.0 items, build the .exe
+6. Dec 11: test with real 1.0 items, build the .exe (the export preset and one-file .exe are ready since Nov 29)
 
 If something has to give, raids and the library go last.
 

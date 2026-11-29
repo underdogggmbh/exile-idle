@@ -86,7 +86,7 @@ func _start_helper() -> void:
 		return
 	var path := _find_helper()
 	if path.is_empty():
-		_set_error("%s not found next to the game or in bin/." % HELPER_NAME)
+		_set_error("%s not found next to the game, in bin/ or inside the game." % HELPER_NAME)
 		return
 	var args := [
 		"--port", str(PORT),
@@ -98,6 +98,8 @@ func _start_helper() -> void:
 		_set_error("Could not start %s." % HELPER_NAME)
 
 
+## Next to the game (a hand-placed copy), in bin/ (running from the project), or else the copy packed inside
+## the exported game, written to the user folder once so it can run. One .exe is all the friend needs.
 func _find_helper() -> String:
 	var candidates := [
 		OS.get_executable_path().get_base_dir().path_join(HELPER_NAME),
@@ -106,7 +108,23 @@ func _find_helper() -> String:
 	for path: String in candidates:
 		if FileAccess.file_exists(path):
 			return path
-	return ""
+	return _unpack_helper()
+
+
+func _unpack_helper() -> String:
+	var packed := FileAccess.get_file_as_bytes("res://bin/" + HELPER_NAME)
+	if packed.is_empty():
+		return ""
+	var target := OS.get_user_data_dir().path_join(HELPER_NAME)
+	# Rewritten only when the game brings a different helper; a running copy is left alone.
+	if FileAccess.file_exists(target) and FileAccess.get_file_as_bytes(target) == packed:
+		return target
+	var file := FileAccess.open(target, FileAccess.WRITE)
+	if file == null:
+		return target if FileAccess.file_exists(target) else ""
+	file.store_buffer(packed)
+	file.close()
+	return target
 
 
 func _set_error(message: String) -> void:

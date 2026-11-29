@@ -6,8 +6,10 @@ untouched, and comes back when it leaves.
 
 ## Before the LAN (do it on Dec 11)
 
-1. Both PCs run the same build: pull `main` on both. Two different builds refuse each other with a clear
-   message.
+1. Both PCs run the same build. Either pull `main` on both and run the project, or export one
+   `ExileIdle.exe` (in the editor: Project, Export, Windows Desktop, Export Project; the editor offers to
+   download the 4.7.1 export templates the first time) and copy that one file to both PCs. The Ctrl+B
+   helper is packed inside it. Two different builds refuse each other with a clear message.
 2. Start the game on the host PC and click the gamepad in the top bar, then **Host this stronghold**.
    Windows asks whether the game may use the network: allow it, and tick **Public networks** too.
    LAN party networks are often marked public, and a blocked game is the most likely reason a join fails.

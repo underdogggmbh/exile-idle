@@ -4,6 +4,10 @@ extends HBoxContainer
 ## send it. Reports of finished raids are one click away, and so are waystone expeditions.
 
 const MAX_WARBAND := 6
+## A warning under an element when they deal at least this share of their damage with it and the warband's
+## average resistance to it is under LOW_RESIST.
+const LOW_RESIST_SHARE := 0.25
+const LOW_RESIST := 30.0
 const OUTCOME_COLORS := {"victory": Tiles.GOOD, "retreat": Tiles.WARN, "defeat": Tiles.BAD}
 const OUTCOME_WORDS := {"victory": "Victory", "retreat": "Pulled back", "defeat": "Defeat"}
 ## A waystone's effects as icons (elements use their own icons).
@@ -281,12 +285,33 @@ func _build_enemy_info(location: Variant, with_enemies: bool = true) -> void:
 	damage.add_theme_constant_override("separation", 8)
 	_body.add_child(damage)
 	damage.add_child(UiKit.icon(Tiles.FIGHT, 16, "What they deal, by damage type. Resistances to these help."))
+	# Under each element: the picked warband's average resistance to it, a warning sign when it is low
+	# against a big share of their damage.
+	var resists := _band_resists(location)
 	for kind in report.damage_shares:
-		var part := HBoxContainer.new()
-		part.add_theme_constant_override("separation", 3)
-		part.add_child(CompanyScreen._element_icon(kind, 16))
-		part.add_child(UiKit.label("%d%%" % roundi(report.damage_shares[kind] * 100.0), UiKit.BODY, Tiles.DAMAGE_COLORS[kind]))
-		UiKit.tip(part, "%s: %d%% of their damage" % [kind.capitalize(), roundi(report.damage_shares[kind] * 100.0)])
+		var share := float(report.damage_shares[kind])
+		var part := VBoxContainer.new()
+		part.add_theme_constant_override("separation", 0)
+		var top := HBoxContainer.new()
+		top.add_theme_constant_override("separation", 3)
+		part.add_child(top)
+		top.add_child(CompanyScreen._element_icon(kind, 16))
+		top.add_child(UiKit.label("%d%%" % roundi(share * 100.0), UiKit.BODY, Tiles.DAMAGE_COLORS[kind]))
+		var tip := "%s: %d%% of their damage" % [kind.capitalize(), roundi(share * 100.0)]
+		if kind != "physical" and resists.has(kind):
+			var res := float(resists[kind])
+			var low := share >= LOW_RESIST_SHARE and res < LOW_RESIST
+			var line := HBoxContainer.new()
+			line.add_theme_constant_override("separation", 2)
+			if low:
+				line.add_child(UiKit.icon(Tiles.WARNING, 12, "", Tiles.WARN))
+			line.add_child(UiKit.label("res %d%%" % roundi(res), UiKit.SMALL,
+				Tiles.WARN if low else (Tiles.GOOD if res >= 60.0 else Tiles.TEXT_DIM)))
+			part.add_child(line)
+			tip += "\nYour warband's average %s resistance: %d%% (75%% is the most)." % [kind, roundi(res)]
+			if low:
+				tip += " Low: gear with %s resistance helps a lot here." % kind
+		UiKit.tip(part, tip)
 		damage.add_child(part)
 	var defence := HBoxContainer.new()
 	defence.add_theme_constant_override("separation", 12)
@@ -295,6 +320,20 @@ func _build_enemy_info(location: Variant, with_enemies: bool = true) -> void:
 	defence.add_child(UiKit.icon_text(Tiles.STAT_ICONS.evasion, UiKit.short(report.evasion), Tiles.TEXT_DIM, 16, UiKit.SMALL, "Their evasion",
 		Tiles.STAT_TINTS.evasion))
 	defence.add_child(UiKit.icon_text(Tiles.STAT_ICONS.life, UiKit.short(report.total_life), Tiles.TEXT_DIM, 16, UiKit.SMALL, "Their life in total"))
+
+
+## The picked warband's average resistance per element ({} with nobody picked). Expedition curses count.
+func _band_resists(location: Variant) -> Dictionary:
+	var members := _members()
+	if members.is_empty():
+		return {}
+	var out := {}
+	var band := Stronghold.warband(members, location)
+	for m in band:
+		var res: Dictionary = m.stats.get("resists", {})
+		for kind in res:
+			out[kind] = float(out.get(kind, 0.0)) + float(res[kind]) / band.size()
+	return out
 
 
 ## The warband picker, the odds, and the send button. send_text has a %s for "3 fighters".
