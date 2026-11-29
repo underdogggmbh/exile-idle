@@ -240,6 +240,8 @@ func _refresh_fighter() -> void:
 		_fighter_box.add_child(_status_label)
 	else:
 		_fighter_box.add_child(_perk_picker(f))
+	if Progression.is_wounded(f):
+		_fighter_box.add_child(_care(f))
 
 	var traits_row := HBoxContainer.new()
 	traits_row.add_theme_constant_override("separation", 6)
@@ -277,6 +279,27 @@ func _refresh_fighter() -> void:
 			"Dismiss", func() -> void: Stronghold.dismiss(f.id)))
 	dismiss.size_flags_horizontal = SIZE_SHRINK_END
 	_fighter_box.add_child(dismiss)
+
+
+## Where a wounded fighter stands with the infirmary, and the flask button if there is a spare flask.
+func _care(f: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	var ward := StrongholdRules.infirmary(Stronghold.state)
+	var text := "Build an infirmary in the stronghold to heal wounds faster."
+	if not ward.is_empty():
+		var in_bed := Stronghold.patients().any(func(p: Dictionary) -> bool: return p.id == f.id)
+		text = "In an infirmary bed: heals %sx as fast." % String.num(ward.speed, 1).trim_suffix(".0") if in_bed \
+			else "Waiting for an infirmary bed."
+	var note := UiKit.short_label(text, UiKit.SMALL, Tiles.TEXT_DIM)
+	row.add_child(note)
+	var medicine := Stronghold.best_medicine()
+	if not ward.is_empty() and not medicine.is_empty():
+		var flask: Dictionary = Stronghold.state.armory[medicine.item]
+		var treat := UiKit.primary("Treat with a flask", func() -> void: Stronghold.treat(f.id, medicine.item))
+		treat.tooltip_text = "Uses up the %s from the armory. The wound heals %d%% sooner." % [flask.name, roundi(medicine.cut * 100.0)]
+		row.add_child(treat)
+	return row
 
 
 func _xp_row(f: Dictionary) -> Control:

@@ -175,7 +175,7 @@ func _build_place() -> void:
 		unknown.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		unknown.size_flags_horizontal = SIZE_EXPAND_FILL
 		scout_row.add_child(unknown)
-		var scout := UiKit.button("Scout: %d gold, %d min" % [WorldRules.scout_cost(selected), WorldRules.scout_minutes(selected)],
+		var scout := UiKit.button("Scout: %d gold, %d min" % [Stronghold.scout_cost(selected), WorldRules.scout_minutes(selected)],
 			func() -> void: Stronghold.scout(selected))
 		scout.size_flags_vertical = SIZE_SHRINK_CENTER
 		scout_row.add_child(scout)

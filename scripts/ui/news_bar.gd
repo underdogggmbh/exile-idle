@@ -8,7 +8,7 @@ signal navigate(link: Dictionary)
 signal feed_requested
 
 const KIND_TONES := {
-	"upgrade": "good", "win": "good", "level": "good", "loss": "bad", "bad": "bad",
+	"upgrade": "good", "win": "good", "level": "good", "loss": "bad", "bad": "bad", "built": "good", "keep": "good",
 	"item": "info", "healed": "info", "scouts": "info", "info": "info",
 }
 const MESSAGE_SECONDS := 5.0

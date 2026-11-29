@@ -78,6 +78,8 @@ func _process(_delta: float) -> bool:
 		140:
 			_shot("5_report.png")
 		142:
+			_hold.state.tavern.pool.push_front(CompanyRules.new_recruit(_hold._rng, "captive", []))
+			_hold.changed.emit()
 			_main.go({"tab": "Tavern"})
 		160:
 			_shot("6_tavern.png")
@@ -92,6 +94,50 @@ func _process(_delta: float) -> bool:
 			_main._welcome_back()
 		200:
 			_shot("8_welcome_back.png")
+		202:
+			for child in _main.get_children():
+				if child is Modal:
+					child.queue_free()
+			_main.go({"tab": "Stronghold"})
+		220:
+			_shot("9_stronghold.png")
+		222:
+			_main.go({"tab": "Stronghold", "empty_plot": true})
+		240:
+			_shot("10_build_menu.png")
+		242:
+			_hold.state.gold = 2000.0
+			_hold.build(0, "lumber_camp")
+			_hold.advance(5.0 * 60.0)
+			_hold.build(1, "quarry")
+			_hold.advance(7.0 * 60.0)
+			_hold.build(2, "farm")
+			_hold.advance(2.0 * 60.0)
+			_main.go({"tab": "Stronghold", "building": "p0"})
+		260:
+			_shot("11_lumber_camp.png")
+		262:
+			var s: Dictionary = _hold.state
+			s.buildings.keep.level = 3
+			s.workers = int(s.workers) + 4
+			s.gold = 5000.0
+			for key in ["timber", "stone", "iron"]:
+				s.resources[key] = 900
+			_hold.build(3, "infirmary")
+			_hold.advance(10.0 * 60.0 + 1.0)
+			_hold.upgrade_building("keep")
+			_hold.build(4, "lumber_camp")
+			_hold.advance(60.0)
+			var farmhand: Dictionary = s.fighters[_fighter("farmhand")]
+			farmhand.wound = {"name": "Broken arm", "until": s.clock + 3.0 * 3600.0}
+			_main.go({"tab": "Stronghold", "building": "p3"})
+		280:
+			_shot("12_castle.png")
+		282:
+			_hold.unequip(_fighter("witch"), "flask1")
+			_main.go({"tab": "Company", "fighter": _fighter("farmhand")})
+		300:
+			_shot("13_treat_wound.png")
 			return true
 	return false
 

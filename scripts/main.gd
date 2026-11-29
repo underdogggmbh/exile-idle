@@ -2,7 +2,7 @@ extends Control
 ## Main screen, top to bottom: the top bar, the status strip (next step, warbands out, what waits),
 ## the screen of the current tab, and the news bar. Nothing ever pops up over the screens on its own.
 ## Items from the Ctrl+B helper (or the paste button) land in the armory.
-## F8 cycles a test speed so raids and healing can be tried quickly. Keys 1 to 3 switch tabs.
+## F8 cycles a test speed so raids and healing can be tried quickly. Keys 1 to 4 switch tabs.
 
 const TEST_SPEEDS := [1.0, 30.0, 300.0]
 
@@ -11,6 +11,7 @@ var _strip: StatusStrip
 var _company: CompanyScreen
 var _war: WarTableScreen
 var _tavern: TavernScreen
+var _stronghold: StrongholdScreen
 var _news: NewsBar
 var _feed: NewsFeed
 var _screens := {}
@@ -44,7 +45,8 @@ func _ready() -> void:
 	_company = CompanyScreen.new()
 	_war = WarTableScreen.new()
 	_tavern = TavernScreen.new()
-	_screens = {"Company": _company, "War Table": _war, "Tavern": _tavern}
+	_stronghold = StrongholdScreen.new()
+	_screens = {"Company": _company, "War Table": _war, "Stronghold": _stronghold, "Tavern": _tavern}
 	for screen in _screens.values():
 		content.add_child(screen)
 
@@ -60,6 +62,7 @@ func _ready() -> void:
 	_news.navigate.connect(go)
 	_news.feed_requested.connect(_feed.toggle)
 	_feed.navigate.connect(go)
+	_stronghold.navigate.connect(go)
 	ItemBridge.item_received.connect(func(item: Dictionary) -> void: Stronghold.add_item(item, Stronghold.local_player))
 	ItemBridge.item_missed.connect(func() -> void:
 		_news.show_message("Nothing copied. Hover an item in PoE2, then press %s." % ItemBridge.hotkey))
@@ -69,7 +72,7 @@ func _ready() -> void:
 	_welcome_back.call_deferred()
 
 
-## Goes where a link points: {"tab", "fighter", "location", "reports"}.
+## Goes where a link points: {"tab", "fighter", "location", "reports", "building", "empty_plot"}.
 func go(link: Dictionary) -> void:
 	var tab: String = link.get("tab", "")
 	if not _screens.has(tab):
@@ -81,6 +84,10 @@ func go(link: Dictionary) -> void:
 		_war.select_location(link.location)
 	if link.get("reports", false):
 		_war.show_reports()
+	if link.has("building"):
+		_stronghold.select(link.building)
+	if link.get("empty_plot", false):
+		_stronghold.select_empty_plot()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -90,7 +97,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var index := TEST_SPEEDS.find(Stronghold.time_scale)
 		Stronghold.time_scale = TEST_SPEEDS[(index + 1) % TEST_SPEEDS.size()]
 		_news.show_message("Test speed x%d" % Stronghold.time_scale if Stronghold.time_scale > 1.0 else "Normal speed", "info")
-	elif event.keycode >= KEY_1 and event.keycode <= KEY_3:
+	elif event.keycode >= KEY_1 and event.keycode <= KEY_4:
 		_top.select(TopBar.TABS[event.keycode - KEY_1])
 
 

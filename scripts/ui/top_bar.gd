@@ -5,8 +5,7 @@ extends PanelContainer
 
 signal tab_selected(tab: String)
 
-## The Stronghold tab comes back in phase 3, when it has real buildings.
-const TABS := ["Company", "War Table", "Tavern"]
+const TABS := ["Company", "War Table", "Stronghold", "Tavern"]
 const RESOURCE_ORDER := ["provisions", "timber", "stone", "iron"]
 ## Changes at least this big count up and pop; income ticking along just updates.
 const COUNT_UP_MIN := 5.0
@@ -42,7 +41,7 @@ func _ready() -> void:
 		_add_counter(row, key, Tiles.RESOURCE_ICONS[key], UiKit.BODY, Tiles.TEXT, 34)
 	UiKit.tip(_counters.provisions.box, UiKit.TIPS.provisions)
 	_morale = UiKit.label("Wages unpaid!", UiKit.SMALL, Tiles.BAD)
-	UiKit.tip(_morale, "Fighters fight worse until they are paid. After a long time someone leaves.")
+	UiKit.tip(_morale, "Low morale: fighters fight worse until they are paid and fed. Unpaid for long, someone leaves.")
 	row.add_child(_morale)
 
 	var spacer := Control.new()
@@ -141,9 +140,11 @@ func _process(_delta: float) -> void:
 		else:
 			counter.shown = target
 		counter.label.text = UiKit.short(counter.shown)
-		if key != "gold" and key != "provisions":
-			counter.box.visible = target > 0.0
+		if key != "gold":
+			var full := target >= StrongholdRules.storage(Stronghold.state)
+			counter.label.add_theme_color_override("font_color", Tiles.WARN if full else Tiles.TEXT)
 	_morale.visible = Stronghold.low_morale()
+	_morale.text = "Hungry!" if Stronghold.state.hungry else "Wages unpaid!"
 	_speed.text = "x%d" % Stronghold.time_scale if Stronghold.time_scale > 1.0 else ""
 
 
@@ -184,6 +185,15 @@ func _refresh() -> void:
 	if hours < INF:
 		tip += "\nAt this rate your gold lasts %s. Raids bring more." % UiKit.duration(hours * 3600.0)
 	_counters.gold.box.tooltip_text = tip
+	var made := StrongholdRules.production_per_hour(Stronghold.state)
+	var cap := StrongholdRules.storage(Stronghold.state)
+	for key in RESOURCE_ORDER:
+		var line := "%s: %d of %d (the keep's storage)" % [key.capitalize(), int(Stronghold.state.resources.get(key, 0)), cap]
+		if made.get(key, 0.0) > 0.0:
+			line += "\n+%d per hour from the stronghold" % roundi(made[key])
+		if key == "provisions":
+			line += "\nFighters at home eat %s per hour. Raids pack some." % str(Stronghold.food_per_hour())
+		_counters[key].box.tooltip_text = line
 	var counts := StatusStrip.tab_counts()
 	for tab in TABS:
 		_set_badge(tab, int(counts.get(tab, 0)))

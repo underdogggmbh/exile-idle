@@ -2,7 +2,8 @@ class_name TavernScreen
 extends VBoxContainer
 ## The tavern: new faces every hour, captives from raids, and the kitchen for provisions.
 
-const CARD_WIDTH := 400.0
+## Wide enough for the wage and both buttons of a captive's card on one line.
+const CARD_WIDTH := 520.0
 
 var _cards: GridContainer
 var _beds: Label
@@ -65,8 +66,8 @@ func refresh() -> void:
 
 func _tick() -> void:
 	var taken: int = Stronghold.state.fighters.size()
-	_beds.text = "%d of %d beds taken" % [taken, Stronghold.BEDS]
-	_beds.add_theme_color_override("font_color", Tiles.WARN if taken >= Stronghold.BEDS else Tiles.TEXT)
+	_beds.text = "%d of %d beds taken" % [taken, Stronghold.beds()]
+	_beds.add_theme_color_override("font_color", Tiles.WARN if taken >= Stronghold.beds() else Tiles.TEXT)
 	var wait: float = Stronghold.state.tavern.next_refresh - Stronghold.state.clock
 	_refresh_label.text = "New faces in %s" % UiKit.duration(wait)
 
@@ -90,7 +91,9 @@ func _card(recruit: Dictionary, index: int) -> Control:
 	names.size_flags_horizontal = SIZE_EXPAND_FILL
 	head.add_child(names)
 	names.add_child(UiKit.short_label(recruit.name, UiKit.LARGE))
-	names.add_child(UiKit.label("Captive, cheap to hire" if captive else bg.name, UiKit.SMALL, Tiles.GOLD if captive else Tiles.TEXT_DIM))
+	var level_text := "" if int(recruit.level) <= 1 else ", level %d veteran" % recruit.level
+	names.add_child(UiKit.label("Captive: hire cheap or put to work" if captive else bg.name + level_text, UiKit.SMALL,
+		Tiles.GOLD if captive or int(recruit.level) > 1 else Tiles.TEXT_DIM))
 	head.add_child(UiKit.tip(UiKit.label("power %s" % UiKit.short(stats.power), UiKit.SMALL, Tiles.GOLD), UiKit.TIPS.power + "\nWithout any gear."))
 
 	var blurb := UiKit.label(bg.text, UiKit.SMALL, Tiles.TEXT_DIM)
@@ -116,8 +119,12 @@ func _card(recruit: Dictionary, index: int) -> Control:
 	var wage := UiKit.tip(UiKit.label("Wage %d gold per hour" % recruit.wage, UiKit.BODY), UiKit.TIPS.wage)
 	wage.size_flags_horizontal = SIZE_EXPAND_FILL
 	foot.add_child(wage)
+	if captive:
+		var work := UiKit.button("Put to work", func() -> void: Stronghold.put_to_work(index))
+		work.tooltip_text = "Free. They become a worker for the farms, lumber camps and quarries instead of a fighter."
+		foot.add_child(work)
 	var hire := UiKit.primary("Hire for %d gold" % recruit.fee, func() -> void: Stronghold.hire(index))
-	if Stronghold.state.fighters.size() >= Stronghold.BEDS:
+	if Stronghold.state.fighters.size() >= Stronghold.beds():
 		hire.disabled = true
 		hire.tooltip_text = "All beds are taken. Dismiss someone first."
 	elif Stronghold.state.gold < recruit.fee:

@@ -13,7 +13,9 @@ const SOUNDS := {
 	"win": ["res://assets/kenney/music-jingles/jingles_PIZZA02.ogg", -5.0, 4],
 }
 ## Which news kinds make a sound.
-const NEWS_SOUNDS := {"item": "item", "upgrade": "upgrade", "level": "level", "win": "win", "loss": "loss"}
+const NEWS_SOUNDS := {
+	"item": "item", "upgrade": "upgrade", "level": "level", "win": "win", "loss": "loss", "built": "upgrade", "keep": "level",
+}
 ## After a sound, others wait this long, so a burst of news is one sound, not a pile.
 const QUIET_AFTER := 1.2
 

@@ -7,7 +7,7 @@ signal navigate(link: Dictionary)
 ## The guide's current target changed: main points at that tab while it is a first step.
 signal guide_changed(guide: Dictionary)
 
-const MAX_CHIPS := 4
+const MAX_CHIPS := 3
 const MAX_RUNS := 2
 
 var _guide_box: HBoxContainer
@@ -76,6 +76,7 @@ func _build_guide() -> void:
 	var head := UiKit.label(prefix, UiKit.SMALL, Tiles.GOLD)
 	_guide_box.add_child(head)
 	var text := UiKit.short_label(guide.text, UiKit.BODY, Tiles.TEXT)
+	text.custom_minimum_size.x = 240
 	text.mouse_filter = MOUSE_FILTER_STOP
 	text.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	text.tooltip_text = guide.text + "\n\nClick to go there."
@@ -92,40 +93,63 @@ func _build_guide() -> void:
 	_guide_box.add_child(hide)
 
 
-# --- Warbands out -------------------------------------------------------------
+# --- Warbands out and constructions -------------------------------------------
 
+## Everything with a timer, soonest first: warbands coming back and buildings going up.
 func _build_runs() -> void:
 	UiKit.clear(_runs_box)
 	_run_labels.clear()
-	var runs: Array = Stronghold.state.runs.values()
-	runs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.end) < float(b.end))
-	if runs.is_empty():
+	var timers: Array = []
+	for run in Stronghold.state.runs.values():
+		timers.append({"id": run.id, "end": float(run.end), "kind": "run"})
+	for building_id in Stronghold.state.buildings:
+		var b: Dictionary = Stronghold.state.buildings[building_id]
+		if not b.build.is_empty():
+			timers.append({"id": building_id, "end": float(b.build.end), "kind": "build"})
+	timers.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.end < b.end)
+	if timers.is_empty():
 		var none := UiKit.label("No warbands out", UiKit.SMALL, Tiles.TEXT_DIM)
 		none.size_flags_vertical = SIZE_SHRINK_CENTER
 		_runs_box.add_child(none)
 		return
-	for i in mini(runs.size(), MAX_RUNS):
-		var run: Dictionary = runs[i]
-		var place: String = WorldRules.LOCATIONS[run.location].name
-		var chip := UiKit.chip("", "gold", func() -> void: navigate.emit({"tab": "War Table", "location": run.location}))
-		chip.icon = Tiles.texture(Tiles.PERSON)
-		chip.expand_icon = false
+	for i in mini(timers.size(), MAX_RUNS):
+		var timer: Dictionary = timers[i]
+		var chip: Button
+		var what := ""
+		if timer.kind == "run":
+			var run: Dictionary = Stronghold.state.runs[timer.id]
+			what = WorldRules.LOCATIONS[run.location].name
+			chip = UiKit.chip("", "gold", func() -> void: navigate.emit({"tab": "War Table", "location": run.location}))
+			chip.icon = Tiles.texture(Tiles.PERSON)
+			chip.tooltip_text = "%d fighters raiding %s." % [run.members.size(), what]
+		else:
+			var b: Dictionary = Stronghold.state.buildings[timer.id]
+			what = StrongholdRules.building_name(b.kind)
+			chip = UiKit.chip("", "gold", func() -> void: navigate.emit({"tab": "Stronghold", "building": timer.id}))
+			chip.icon = Tiles.texture(Vector2i(42, 5))
+			chip.tooltip_text = "Building the %s." % what.to_lower() if int(b.level) == 0 \
+				else "Upgrading the %s to level %d." % [what.to_lower(), b.build.to]
 		chip.add_theme_constant_override("icon_max_width", 16)
-		chip.tooltip_text = "%d fighters raiding %s." % [run.members.size(), place]
 		_runs_box.add_child(chip)
-		_run_labels[run.id] = {"button": chip, "place": place}
-	if runs.size() > MAX_RUNS:
-		_runs_box.add_child(UiKit.label("+%d more" % (runs.size() - MAX_RUNS), UiKit.SMALL, Tiles.TEXT_DIM))
+		_run_labels[timer.id] = {"button": chip, "place": what, "kind": timer.kind}
+	if timers.size() > MAX_RUNS:
+		_runs_box.add_child(UiKit.label("+%d more" % (timers.size() - MAX_RUNS), UiKit.SMALL, Tiles.TEXT_DIM))
 	_tick()
 
 
 func _tick() -> void:
-	for run_id in _run_labels:
-		var run: Dictionary = Stronghold.state.runs.get(run_id, {})
-		if run.is_empty():
-			continue
-		var left: float = float(run.end) - Stronghold.state.clock
-		_run_labels[run_id].button.text = "%s, back in %s" % [_run_labels[run_id].place, UiKit.duration(left)]
+	for timer_id in _run_labels:
+		var entry: Dictionary = _run_labels[timer_id]
+		var end := 0.0
+		if entry.kind == "run":
+			end = float(Stronghold.state.runs.get(timer_id, {}).get("end", 0.0))
+			entry.button.text = "%s, back in %s" % [entry.place, UiKit.duration(end - Stronghold.state.clock)]
+		else:
+			var b: Dictionary = Stronghold.state.buildings.get(timer_id, {})
+			if b.is_empty() or b.build.is_empty():
+				continue
+			end = float(b.build.end)
+			entry.button.text = "%s, done in %s" % [entry.place, UiKit.duration(end - Stronghold.state.clock)]
 
 
 # --- Waiting for you ----------------------------------------------------------

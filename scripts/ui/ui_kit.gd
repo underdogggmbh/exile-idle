@@ -19,9 +19,12 @@ const TIPS := {
 	"back": "Back line: safer from melee. Good for bows and spells.",
 	"training": "Fighters at home drill for XP. Each level adds %d to the attribute they train." % Progression.ATTRIBUTE_PER_LEVEL,
 	"upgrade": "Items in the armory that make this fighter stronger.",
-	"stash": "Currency, gems and waystones. Kept for buildings that come later: forge, library, expeditions.",
+	"stash": "Currency, gems and waystones. Kept for buildings that come later: forge, library, expeditions.\nSpare flasks work as medicine in the infirmary.",
 	"provisions": "Provisions: food for raids. Every raid packs some. Buy more at the tavern kitchen.",
 	"wage": "Wages are paid from gold every hour. Unpaid fighters fight worse and may leave.",
+	"storage": "The keep decides how much of each resource fits. Raids and workers cannot add more once it is full.",
+	"workers": "Laborers for the farms, lumber camps and quarries. Captives can be put to work at the tavern, and every keep upgrade brings settlers.",
+	"builders": "Each builder works on one construction at a time. The keep brings a second builder at the Castle stage.",
 }
 
 static var _theme: Theme
