@@ -81,7 +81,116 @@ func _run() -> bool:
 	hold.free()
 	_second_screen_layer(by_name)
 	_save_safety()
+	_stronghold_buildings(by_name)
 	return true
+
+
+## Phase 3: plots, construction, workers, storage, the infirmary, captives as workers, building effects.
+func _stronghold_buildings(by_name: Dictionary) -> void:
+	var hold: Node = load("res://scripts/autoload/stronghold.gd").new()
+	hold.state = hold.new_state()
+	var s: Dictionary = hold.state
+	check("starts as a camp", StrongholdRules.stage(s), "Camp")
+	check("camp has 4 plots", StrongholdRules.plots(s), 4)
+	check("starts with 4 workers", StrongholdRules.workers_free(s), 4)
+	check("core buildings stand", s.buildings.keys(), ["keep", "barracks", "tavern", "war_table"])
+	check("six beds to start", hold.beds(), 6)
+
+	check("no lumber camp on a locked plot", hold.build(5, "lumber_camp").ok, false)
+	var gold_before: float = s.gold
+	check("build a lumber camp", hold.build(0, "lumber_camp").ok, true)
+	check("building costs gold", s.gold, gold_before - 40.0)
+	check("one builder is busy", StrongholdRules.builders_busy(s), 1)
+	check("the only builder is busy", hold.build(1, "farm").get("reason", ""), "All builders are busy.")
+	check("cancel gives everything back", hold.cancel_build("p0").ok, true)
+	check("gold is back", s.gold, gold_before)
+	check("the plot is empty again", s.buildings.has("p0"), false)
+
+	hold.build(0, "lumber_camp")
+	hold.advance(4.0 * 60.0 + 1.0)
+	check("the lumber camp is done", StrongholdRules.level(s, "p0"), 1)
+	check("workers start on their own", s.buildings.p0.workers, 3)
+	check("one worker stays idle", StrongholdRules.workers_free(s), 1)
+	check("news says it is built", s.news[0].kind, "built")
+	check("no fourth worker in three slots", hold.assign_workers("p0", 1).ok, false)
+	var timber_before: int = s.resources.timber
+	hold.advance(3600.0)
+	check("three workers cut 45 timber an hour", int(s.resources.timber) - timber_before, 45)
+
+	s.gold = 5000.0
+	s.resources.timber = 240
+	s.resources.stone = 0
+	hold.advance(3600.0)
+	check("timber stops at the storage cap", s.resources.timber, StrongholdRules.storage(s))
+	check("a full store shows up", _attention_ids(hold).has("full"), true)
+
+	s.resources.stone = 100
+	check("upgrade the keep", hold.upgrade_building("keep").ok, true)
+	hold.advance(15.0 * 60.0 + 1.0)
+	check("the keep is an outpost", StrongholdRules.stage(s), "Outpost")
+	check("an outpost has 6 plots", StrongholdRules.plots(s), 6)
+	check("settlers arrive with the upgrade", int(s.workers), 6)
+	check("fighters at home eat", hold.food_per_hour(), 4.5)
+	check("plot 5 is open now", hold.build(5, "farm").ok, true)
+	hold.advance(5.0 * 60.0 + 1.0)
+	check("the farm took the idle workers", s.buildings.p5.workers, 3)
+	check("assign takes a worker out", hold.assign_workers("p5", -1).ok, true)
+	check("and puts it back", hold.assign_workers("p5", 1).ok, true)
+
+	# Building effects
+	check("tavern level 1 has 4 faces", StrongholdRules.tavern_faces(s), 4)
+	hold.upgrade_building("tavern")
+	hold.advance(10.0 * 60.0 + 1.0)
+	check("tavern level 2 has 5 faces", StrongholdRules.tavern_faces(s), 5)
+	hold.upgrade_building("barracks")
+	hold.advance(12.0 * 60.0 + 1.0)
+	check("barracks level 2 has 8 beds", hold.beds(), 8)
+	check("two warbands at once to start", StrongholdRules.warbands(s), 2)
+
+	# Infirmary and flasks
+	var fighter_id: String = s.fighters.keys()[0]
+	s.fighters[fighter_id].wound = {"name": "Broken arm", "until": s.clock + 7200.0}
+	var flask_id: String = hold.add_item(by_name["Greater Life Flask"], "Dani").event.item_id
+	check("no treatment without an infirmary", hold.treat(fighter_id, flask_id).ok, false)
+	s.resources.stone = 100
+	s.resources.timber = 200
+	check("build an infirmary", hold.build(1, "infirmary").ok, true)
+	check("only one infirmary", StrongholdRules.build_problem(s, 2, "infirmary") != "", true)
+	hold.advance(10.0 * 60.0 + 1.0)
+	check("the infirmary stands", StrongholdRules.infirmary(s).is_empty(), false)
+	check("the wounded fighter gets a bed", hold.patients().size(), 1)
+	var left_before: float = float(s.fighters[fighter_id].wound.until) - s.clock
+	hold.advance(600.0)
+	var left_after: float = float(s.fighters[fighter_id].wound.until) - s.clock
+	check("a bed heals 1.5x as fast", is_equal_approx(left_before - left_after, 900.0), true)
+	check("a spare flask is medicine", hold.best_medicine().get("item", ""), flask_id)
+	check("treat with the flask", hold.treat(fighter_id, flask_id).ok, true)
+	check("the flask is used up", s.armory.has(flask_id), false)
+	check("the wound is shorter", float(s.fighters[fighter_id].wound.until) - s.clock < left_after * 0.8, true)
+
+	# Captives become workers
+	var captive := CompanyRules.new_recruit(hold._rng, "captive", [])
+	s.tavern.pool.push_front(captive)
+	var workers_before := int(s.workers)
+	check("put a captive to work", hold.put_to_work(0).ok, true)
+	check("one more worker", int(s.workers), workers_before + 1)
+	check("only captives can be put to work", hold.put_to_work(0).ok, false)
+
+	check("demolish frees the plot", hold.demolish("p5").ok, true)
+	check("the core stays", hold.demolish("keep").ok, false)
+
+	var old: Dictionary = JSON.parse_string(JSON.stringify(s))
+	old.version = 4
+	old.buildings = {"armory": {"level": 3, "items": []}}
+	old.erase("workers")
+	var migrated: Dictionary = hold._normalize(old)
+	check("old saves get the new core buildings", migrated.buildings.has("keep"), true)
+	check("old saves lose the prototype buildings", migrated.buildings.has("armory"), false)
+	check("old saves get workers", migrated.workers, StrongholdRules.STARTING_WORKERS)
+	var round_trip: Dictionary = hold._normalize(JSON.parse_string(JSON.stringify(s)))
+	check("a save keeps the buildings", round_trip.buildings.size(), s.buildings.size())
+	check("a save keeps levels as ints", typeof(round_trip.buildings.keep.level), TYPE_INT)
+	hold.free()
 
 
 ## News, undo, equip best, what needs attention, the first steps guide and map difficulty.
@@ -128,6 +237,8 @@ func _second_screen_layer(by_name: Dictionary) -> void:
 		members.append({"id": fighter_id, "row": "front"})
 	hold.state.resources.provisions = 100
 	check("send a raid", hold.send_run("millbrook", members).ok, true)
+	check("guide moves on to building", GuideRules.current(hold.state).id, "build")
+	check("build a lumber camp", hold.build(0, "lumber_camp").ok, true)
 	check("guide waits for the report", GuideRules.current(hold.state).id, "report")
 	hold.advance(60.0 * 60.0)
 	check("a finished raid makes news", hold.state.news[0].kind in ["win", "loss"], true)

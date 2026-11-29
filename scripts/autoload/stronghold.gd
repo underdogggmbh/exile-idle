@@ -16,7 +16,7 @@ signal notice(text: String)
 
 const SAVE_PATH := "user://stronghold.json"
 const BACKUP_PATH := "user://stronghold.bak.json"
-const SAVE_VERSION := 4
+const SAVE_VERSION := 5
 const AUTOSAVE_SECONDS := 20.0
 const BACKUP_SECONDS := 3600.0
 const MAX_RECENT := 30
@@ -29,12 +29,11 @@ const DIFFICULTY := [[0.85, "Easy"], [0.55, "Fair"], [0.2, "Risky"]]
 ## The same copied text within this many seconds counts as a double press.
 const DOUBLE_PRESS_SECONDS := 15.0
 const STARTING_GOLD := 100.0
-const STARTING_RESOURCES := {"provisions": 60, "timber": 0, "stone": 0, "iron": 0}
+const STARTING_RESOURCES := {"provisions": 60, "timber": 50, "stone": 0, "iron": 0}
 const STARTING_COMPANY := ["farmhand", "poacher", "witch"]
-const BEDS := 6
-const TAVERN_SIZE := 4
-const TAVERN_REFRESH_MINUTES := 60.0
 const PROVISION_PRICE := 2
+## Fighters at home eat from the stores. Fighters on a raid eat what they packed.
+const FOOD_PER_FIGHTER_HOUR := 1.5
 ## Unpaid wages lower morale; after this many hours of unpaid wages someone deserts.
 const DESERT_AFTER_UNPAID_HOURS := 8.0
 const LOW_MORALE := {"inc_damage": -15, "inc_attack_speed": -5, "inc_cast_speed": -5}
@@ -54,6 +53,8 @@ var catching_up := false
 var away_report := {}
 
 var _save_timer := 0.0
+## Tests and screenshot scripts (run with -s) never read or write the player's real save.
+var _test_run := "-s" in OS.get_cmdline_args() or "--script" in OS.get_cmdline_args()
 var _last_texts := {}
 var _rng := RandomNumberGenerator.new()
 var _difficulty_cache := {}
@@ -62,7 +63,7 @@ var _difficulty_cache := {}
 func _ready() -> void:
 	_rng.randomize()
 	local_player = _default_player_name()
-	if not load_game():
+	if _test_run or not load_game():
 		state = new_state()
 
 
@@ -96,8 +97,39 @@ func sell(item_id: String) -> Dictionary:
 	return apply({"type": "sell", "item_id": item_id})
 
 
-func upgrade(building: String) -> Dictionary:
-	return apply({"type": "upgrade", "building": building})
+## Starts a new building on an empty plot.
+func build(plot: int, kind: String) -> Dictionary:
+	return apply({"type": "build", "plot": plot, "kind": kind})
+
+
+## Starts the next level of a building.
+func upgrade_building(building_id: String) -> Dictionary:
+	return apply({"type": "upgrade_building", "building": building_id})
+
+
+## Stops a construction and gives back everything it cost.
+func cancel_build(building_id: String) -> Dictionary:
+	return apply({"type": "cancel_build", "building": building_id})
+
+
+## Tears down a plot building. Its workers come back and half of what it first cost is refunded.
+func demolish(building_id: String) -> Dictionary:
+	return apply({"type": "demolish", "building": building_id})
+
+
+## Moves workers into (delta > 0) or out of (delta < 0) a production building.
+func assign_workers(building_id: String, delta: int) -> Dictionary:
+	return apply({"type": "assign", "building": building_id, "delta": delta})
+
+
+## Uses a spare flask from the armory as medicine. Needs an infirmary.
+func treat(fighter_id: String, item_id: String) -> Dictionary:
+	return apply({"type": "treat", "fighter": fighter_id, "item": item_id})
+
+
+## Turns a captive at the tavern into a worker for the stronghold.
+func put_to_work(index: int) -> Dictionary:
+	return apply({"type": "put_to_work", "index": index})
 
 
 func hire(index: int) -> Dictionary:
@@ -162,8 +194,20 @@ func apply(action: Dictionary) -> Dictionary:
 			result = _unequip(action.fighter, action.slot)
 		"sell":
 			result = _sell(action.item_id)
-		"upgrade":
-			result = _upgrade(action.building)
+		"build":
+			result = _build(int(action.plot), str(action.kind))
+		"upgrade_building":
+			result = _upgrade_building(str(action.building))
+		"cancel_build":
+			result = _cancel_build(str(action.building))
+		"demolish":
+			result = _demolish(str(action.building))
+		"assign":
+			result = _assign(str(action.building), int(action.delta))
+		"treat":
+			result = _treat(str(action.fighter), str(action.item))
+		"put_to_work":
+			result = _put_to_work(int(action.index))
 		"hire":
 			result = _hire(int(action.index))
 		"dismiss":
@@ -193,7 +237,8 @@ func apply(action: Dictionary) -> Dictionary:
 
 # --- Time -------------------------------------------------------------------
 
-## Moves game time forward: income, wages, drilling, healing, raids, scouting, tavern, plunder recovery.
+## Moves game time forward: income, wages, production, construction, drilling, healing, raids,
+## scouting, tavern, plunder recovery.
 func advance(seconds: float) -> void:
 	if seconds <= 0.0:
 		return
@@ -204,10 +249,27 @@ func advance(seconds: float) -> void:
 	state.gold += income
 	state.stats.gold_earned += income
 	_pay_wages(wages_per_hour() / 3600.0 * seconds)
+	_eat(seconds)
 
+	var made := StrongholdRules.production_per_hour(state)
+	for key in made:
+		_produce(key, made[key] / 3600.0 * seconds)
+	for building_id in state.buildings.keys():
+		var b: Dictionary = state.buildings[building_id]
+		if not b.build.is_empty() and state.clock >= float(b.build.end):
+			_finish_build(building_id)
+			dirty = true
+
+	# Infirmary beds: the longest wounds get a bed first and heal faster.
+	var ward := StrongholdRules.infirmary(state)
+	if not ward.is_empty():
+		for f in patients():
+			f.wound.until = float(f.wound.until) - seconds * (float(ward.speed) - 1.0)
+
+	var drill := Progression.DRILL_XP_PER_HOUR * StrongholdRules.drill_multiplier(state) / 3600.0 * seconds
 	for f in state.fighters.values():
 		if f.status == "idle" and not Progression.is_wounded(f):
-			var levels := Progression.add_xp(f, Progression.DRILL_XP_PER_HOUR / 3600.0 * seconds, _rng)
+			var levels := Progression.add_xp(f, drill, _rng)
 			if levels > 0:
 				_level_news(f)
 				dirty = true
@@ -259,7 +321,26 @@ func wages_per_hour() -> float:
 
 
 func low_morale() -> bool:
-	return state.unpaid > 0.5
+	return state.unpaid > 0.5 or state.hungry
+
+
+## Fighters at home per hour.
+func food_per_hour() -> float:
+	return FOOD_PER_FIGHTER_HOUR * state.fighters.values().filter(func(f: Dictionary) -> bool: return f.status != "run").size()
+
+
+## Eats from the provisions. When they run out the company goes hungry: same morale hit as unpaid wages.
+func _eat(seconds: float) -> void:
+	var due: float = float(state.carry.get("eaten", 0.0)) + food_per_hour() / 3600.0 * seconds
+	var whole := floori(due)
+	state.carry["eaten"] = due - whole
+	var eaten := mini(whole, int(state.resources.provisions))
+	state.resources.provisions = int(state.resources.provisions) - eaten
+	var was_hungry: bool = state.hungry
+	state.hungry = eaten < whole
+	if state.hungry and not was_hungry:
+		_news("The provisions ran out. Hungry fighters fight worse. Build a farm or buy food at the tavern.", "bad",
+			{"tab": "Tavern"})
 
 
 ## Company-wide stat changes, currently only low morale from unpaid wages.
@@ -372,6 +453,43 @@ func ready_fighters() -> Array:
 	return state.fighters.keys().filter(func(id: String) -> bool: return is_available(id))
 
 
+func beds() -> int:
+	return StrongholdRules.beds(state)
+
+
+func scout_cost(location_id: String) -> int:
+	return roundi(WorldRules.scout_cost(location_id) * StrongholdRules.scout_multiplier(state))
+
+
+## Wounded fighters who have an infirmary bed, longest wounds first. Empty without an infirmary.
+func patients() -> Array:
+	var ward := StrongholdRules.infirmary(state)
+	if ward.is_empty():
+		return []
+	var wounded: Array = state.fighters.values().filter(func(f: Dictionary) -> bool:
+		return Progression.is_wounded(f) and f.status != "run")
+	wounded.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.wound.until) > float(b.wound.until))
+	return wounded.slice(0, int(ward.beds))
+
+
+## The armory flask that shortens a wound the most, as {"item", "cut"}, or {}.
+func best_medicine() -> Dictionary:
+	var best := {}
+	for item in state.armory.values():
+		if ItemStats.category(item) != "flask" or worn_by(item.id) != "":
+			continue
+		var cut := flask_cut(item)
+		if best.is_empty() or cut > best.cut:
+			best = {"item": item.id, "cut": cut}
+	return best
+
+
+## How much of a wound's remaining time a flask takes away (0.2 to 0.8). Bigger flasks heal more.
+static func flask_cut(item: Dictionary) -> float:
+	var flask: Dictionary = FighterStats.item_stats(item).flask
+	return clampf(0.2 + float(flask.get("life", 0.0)) / 1500.0 + float(flask.get("mana", 0.0)) / 3000.0, 0.2, 0.8)
+
+
 ## How long the gold lasts at the current wages, in hours. INF when income covers the wages.
 func gold_hours_left() -> float:
 	var net := StrongholdRules.gold_per_minute(state) * 60.0 - wages_per_hour()
@@ -413,6 +531,9 @@ func attention() -> Array:
 		out.append({"id": "upgrades", "text": _plural(upgrade_total, "upgrade"), "tone": "good", "count": upgrade_total,
 			"tip": "New items make %s stronger." % ", ".join(upgrade_names), "tab": "Company",
 			"link": {"tab": "Company", "fighter": upgrade_target}})
+	if StrongholdRules.anything_to_build(state):
+		out.append({"id": "builder", "text": "Builder free", "tone": "good", "count": 1, "tab": "Stronghold",
+			"tip": "A builder is free and you can afford to build or upgrade something.", "link": {"tab": "Stronghold"}})
 	var captives: int = state.tavern.pool.filter(func(r: Dictionary) -> bool: return r.background == "captive").size()
 	if captives > 0:
 		out.append({"id": "captives", "text": "Captive at the tavern" if captives == 1 else "%d captives" % captives,
@@ -426,9 +547,34 @@ func attention() -> Array:
 		out.append({"id": "gold", "text": "Gold runs low", "tone": "warn", "count": 0, "tab": "War Table",
 			"tip": "Gold pays wages for about %d more minutes. Raid or sell items." % maxi(1, roundi(gold_hours_left() * 60.0)),
 			"link": {"tab": "War Table"}})
-	if int(state.resources.provisions) < WorldRules.provisions_needed("millbrook", 3):
+	if state.hungry:
+		out.append({"id": "food", "text": "No food", "tone": "bad", "count": 0, "tab": "Tavern",
+			"tip": "The company is hungry and fights worse. Build a farm or buy provisions at the tavern kitchen.",
+			"link": {"tab": "Tavern"}})
+	elif int(state.resources.provisions) < maxi(WorldRules.provisions_needed("millbrook", 3), roundi(food_per_hour() * 3.0)):
 		out.append({"id": "food", "text": "Low on provisions", "tone": "warn", "count": 0, "tab": "Tavern",
-			"tip": "Raids need provisions. Buy them at the tavern kitchen.", "link": {"tab": "Tavern"}})
+			"tip": "Fighters at home eat %s an hour and raids pack some. A farm makes more; the tavern kitchen sells them."
+				% str(food_per_hour()), "link": {"tab": "Tavern"}})
+	var cap := StrongholdRules.storage(state)
+	var full := PackedStringArray()
+	for key in StrongholdRules.RESOURCES:
+		if int(state.resources.get(key, 0)) >= cap:
+			full.append(key)
+	if not full.is_empty():
+		out.append({"id": "full", "text": "%s store full" % full[0].capitalize() if full.size() == 1 else "Stores full",
+			"tone": "warn", "count": 0, "tab": "Stronghold", "link": {"tab": "Stronghold", "building": "keep"},
+			"tip": "Full: %s. Nothing more fits until you spend some or upgrade the keep." % ", ".join(full)})
+	var idle_workers := StrongholdRules.workers_free(state)
+	if idle_workers > 0 and StrongholdRules.open_slots(state) > 0:
+		out.append({"id": "workers", "text": _plural(idle_workers, "idle worker"), "tone": "info", "count": 0,
+			"tab": "Stronghold", "link": {"tab": "Stronghold"},
+			"tip": "Put them in a farm, lumber camp or quarry so they make something."})
+	var medicine := best_medicine()
+	if not medicine.is_empty() and not patients().is_empty():
+		var patient: Dictionary = patients()[0]
+		out.append({"id": "treat", "text": "Treat %s" % _first(patient.name), "tone": "info", "count": 0, "tab": "Company",
+			"tip": "A spare flask in the armory can shorten %s's wound." % _first(patient.name),
+			"link": {"tab": "Company", "fighter": patient.id}})
 	var ready := ready_fighters().size()
 	if ready > 0:
 		out.append({"id": "ready", "text": "%d ready to raid" % ready, "tone": "info", "count": 0, "tab": "War Table",
@@ -621,21 +767,176 @@ func _buy_back(item_id: String) -> Dictionary:
 	return {"ok": false, "reason": "That item is gone for good."}
 
 
-func _upgrade(building: String) -> Dictionary:
-	if not state.buildings.has(building) or not StrongholdRules.can_upgrade(state, building):
+# --- Action handlers: the stronghold -------------------------------------------
+
+func _build(plot: int, kind: String) -> Dictionary:
+	var problem := StrongholdRules.build_problem(state, plot, kind)
+	if problem != "":
+		return {"ok": false, "reason": problem}
+	var building_id := "p%d" % plot
+	state.buildings[building_id] = {"kind": kind, "level": 0, "plot": plot, "workers": 0, "build": {}}
+	_start_build(building_id, 1)
+	state.stats.built += 1
+	return {"ok": true, "building": building_id}
+
+
+func _upgrade_building(building_id: String) -> Dictionary:
+	var problem := StrongholdRules.upgrade_problem(state, building_id)
+	if problem != "":
+		return {"ok": false, "reason": problem}
+	_start_build(building_id, int(state.buildings[building_id].level) + 1)
+	state.stats.built += 1
+	return {"ok": true}
+
+
+func _start_build(building_id: String, to_level: int) -> void:
+	var b: Dictionary = state.buildings[building_id]
+	var price := StrongholdRules.cost(b.kind, to_level)
+	_pay(price)
+	b.build = {"to": to_level, "start": state.clock,
+		"end": state.clock + StrongholdRules.build_minutes(b.kind, to_level) * 60.0, "cost": price.duplicate()}
+
+
+func _cancel_build(building_id: String) -> Dictionary:
+	var b: Dictionary = state.buildings.get(building_id, {})
+	if b.is_empty() or b.build.is_empty():
 		return {"ok": false}
-	var cost := StrongholdRules.upgrade_cost(state, building)
-	state.gold -= cost
-	state.buildings[building].level += 1
-	return {"ok": true, "cost": cost, "level": state.buildings[building].level}
+	var price: Dictionary = b.build.cost
+	for key in price:
+		if key == "gold":
+			state.gold += price[key]
+		else:
+			_store(key, int(price[key]))
+	if int(b.level) == 0:
+		state.buildings.erase(building_id)
+	else:
+		b.build = {}
+	return {"ok": true}
+
+
+func _demolish(building_id: String) -> Dictionary:
+	var b: Dictionary = state.buildings.get(building_id, {})
+	if b.is_empty() or int(b.plot) < 0:
+		return {"ok": false, "reason": "The core buildings stay."}
+	if not b.build.is_empty():
+		return {"ok": false, "reason": "Cancel the construction first."}
+	var first_cost := StrongholdRules.cost(b.kind, 1)
+	for key in first_cost:
+		var half := int(first_cost[key] / 2)
+		if key == "gold":
+			state.gold += half
+		else:
+			_store(key, half)
+	state.buildings.erase(building_id)
+	_news("The %s was torn down. Its workers are free again." % StrongholdRules.building_name(b.kind).to_lower(), "info",
+		{"tab": "Stronghold"})
+	return {"ok": true}
+
+
+func _assign(building_id: String, delta: int) -> Dictionary:
+	var b: Dictionary = state.buildings.get(building_id, {})
+	var room := StrongholdRules.slots(state, building_id)
+	if b.is_empty() or room <= 0 or delta == 0:
+		return {"ok": false}
+	var wanted := clampi(int(b.workers) + delta, 0, room)
+	wanted = mini(wanted, int(b.workers) + StrongholdRules.workers_free(state))
+	if wanted == int(b.workers):
+		if delta > 0:
+			return {"ok": false, "reason": "No idle workers. Captives can be put to work at the tavern."
+				if StrongholdRules.workers_free(state) <= 0 else "Every slot here is taken. Upgrade it for more."}
+		return {"ok": false}
+	b.workers = wanted
+	return {"ok": true}
+
+
+## Takes a cost from gold and resources. Check with StrongholdRules.can_afford first.
+func _pay(price: Dictionary) -> void:
+	for key in price:
+		if key == "gold":
+			state.gold -= price[key]
+		else:
+			state.resources[key] = int(state.resources[key]) - int(price[key])
+
+
+## Adds whole units to a resource up to the keep's storage. Returns how many fit.
+func _store(key: String, amount: int) -> int:
+	var room := maxi(0, StrongholdRules.storage(state) - int(state.resources.get(key, 0)))
+	var added := mini(amount, room)
+	state.resources[key] = int(state.resources.get(key, 0)) + added
+	return added
+
+
+## Production in fractions: whole units go to the stores, the rest waits for the next tick.
+func _produce(key: String, amount: float) -> void:
+	var carry: float = float(state.carry.get(key, 0.0)) + amount
+	var whole := floori(carry)
+	state.carry[key] = carry - whole
+	if whole > 0 and _store(key, whole) < whole:
+		state.carry[key] = 0.0
+
+
+func _finish_build(building_id: String) -> void:
+	var b: Dictionary = state.buildings[building_id]
+	b.level = int(b.build.to)
+	b.build = {}
+	var title := StrongholdRules.building_name(b.kind)
+	if b.kind == "keep":
+		var settlers: int = StrongholdRules.info("keep", b.level).settlers
+		state.workers = int(state.workers) + settlers
+		_news("The stronghold is now %s %s: %d plots, more storage, %s arrived." % [
+			"an" if StrongholdRules.stage(state)[0] in "AEIOU" else "a", StrongholdRules.stage(state),
+			StrongholdRules.plots(state), _plural(settlers, "new worker")], "keep", {"tab": "Stronghold", "building": building_id})
+		return
+	var moved := 0
+	if StrongholdRules.BUILDINGS[b.kind].has("makes"):
+		moved = mini(StrongholdRules.workers_free(state), StrongholdRules.slots(state, building_id) - int(b.workers))
+		b.workers = int(b.workers) + maxi(0, moved)
+	var text := "The %s is built." % title.to_lower() if b.level == 1 else "The %s reached level %d." % [title.to_lower(), b.level]
+	if moved > 0:
+		text += " %s started work." % _plural(moved, "worker")
+	_news(text, "built", {"tab": "Stronghold", "building": building_id})
+
+
+func _treat(fighter_id: String, item_id: String) -> Dictionary:
+	var f: Dictionary = state.fighters.get(fighter_id, {})
+	var item: Dictionary = state.armory.get(item_id, {})
+	if f.is_empty() or item.is_empty():
+		return {"ok": false}
+	if StrongholdRules.infirmary(state).is_empty():
+		return {"ok": false, "reason": "Build an infirmary first. Its healers know what to do with flasks."}
+	if not Progression.is_wounded(f):
+		return {"ok": false, "reason": "%s is not wounded." % _first(f.name)}
+	if ItemStats.category(item) != "flask" or worn_by(item_id) != "":
+		return {"ok": false, "reason": "Only a spare flask works as medicine."}
+	var cut := flask_cut(item)
+	var left: float = float(f.wound.until) - state.clock
+	f.wound.until = state.clock + left * (1.0 - cut)
+	state.armory.erase(item_id)
+	_news("%s drank the %s. The %s heals %d%% sooner." % [_first(f.name), item.name, f.wound.name.to_lower(), roundi(cut * 100.0)],
+		"healed", {"tab": "Company", "fighter": fighter_id})
+	return {"ok": true, "cut": cut}
+
+
+func _put_to_work(index: int) -> Dictionary:
+	var pool: Array = state.tavern.pool
+	if index < 0 or index >= pool.size() or pool[index].background != "captive":
+		return {"ok": false}
+	var captive: Dictionary = pool[index]
+	pool.remove_at(index)
+	state.workers = int(state.workers) + 1
+	var text := "%s works for the stronghold now." % captive.name
+	if StrongholdRules.open_slots(state) > 0:
+		text += " Give them a place in the stronghold."
+	_news(text, "info", {"tab": "Stronghold"})
+	return {"ok": true}
 
 
 func _hire(index: int) -> Dictionary:
 	var pool: Array = state.tavern.pool
 	if index < 0 or index >= pool.size():
 		return {"ok": false}
-	if state.fighters.size() >= BEDS:
-		return {"ok": false, "reason": "All %d beds are taken. Dismiss someone or build more barracks." % BEDS}
+	if state.fighters.size() >= beds():
+		return {"ok": false, "reason": "All %d beds are taken. Upgrade the barracks or dismiss someone." % beds()}
 	var recruit: Dictionary = pool[index]
 	if state.gold < recruit.fee:
 		return {"ok": false, "reason": "Hiring %s costs %d gold." % [_first(recruit.name), recruit.fee]}
@@ -684,7 +985,7 @@ func _scout(location_id: String) -> Dictionary:
 	var place: Dictionary = state.world[location_id]
 	if place.scouted or place.scouting_until > 0.0:
 		return {"ok": false}
-	var cost := WorldRules.scout_cost(location_id)
+	var cost := scout_cost(location_id)
 	if state.gold < cost:
 		return {"ok": false, "reason": "Scouts cost %d gold." % cost}
 	state.gold -= cost
@@ -695,6 +996,8 @@ func _scout(location_id: String) -> Dictionary:
 func _send_run(location_id: String, members: Array) -> Dictionary:
 	if not WorldRules.LOCATIONS.has(location_id) or members.is_empty():
 		return {"ok": false}
+	if state.runs.size() >= StrongholdRules.warbands(state):
+		return {"ok": false, "reason": "The war table runs %d warbands at once. Wait for one, or upgrade the war table." % StrongholdRules.warbands(state)}
 	if not location_open(location_id):
 		var needs: String = WorldRules.LOCATIONS[location_id].requires
 		return {"ok": false, "reason": "Take %s first." % WorldRules.LOCATIONS[needs].name}
@@ -740,6 +1043,8 @@ func _buy_provisions(amount: int) -> Dictionary:
 	var cost := amount * PROVISION_PRICE
 	if amount <= 0 or state.gold < cost:
 		return {"ok": false, "reason": "%d provisions cost %d gold." % [amount, cost]}
+	if int(state.resources.provisions) + amount > StrongholdRules.storage(state):
+		return {"ok": false, "reason": "The stores hold %d provisions. Upgrade the keep for more room." % StrongholdRules.storage(state)}
 	state.gold -= cost
 	state.resources.provisions += amount
 	return {"ok": true}
@@ -763,7 +1068,9 @@ func _finish_run(run_id: String) -> void:
 			for i in amount:
 				_add_captive()
 		else:
-			state.resources[key] = int(state.resources.get(key, 0)) + amount
+			var kept := _store(key, amount)
+			if kept < amount:
+				result.notes.append("The stores were full: %d %s left behind." % [amount - kept, key])
 	if result.outcome == "victory":
 		place.plunder = maxf(WorldRules.PLUNDER_FLOOR, place.plunder - WorldRules.PLUNDER_TAKEN)
 		place.beaten += 1
@@ -825,12 +1132,23 @@ func _refresh_tavern() -> void:
 	for r in keep:
 		names.append(r.name)
 	var pool: Array = keep.duplicate()
-	while pool.size() < TAVERN_SIZE + keep.size():
+	while pool.size() < StrongholdRules.tavern_faces(state) + keep.size():
 		var recruit := CompanyRules.new_recruit(_rng, "", names)
+		if _rng.randf() < StrongholdRules.veteran_chance(state):
+			_make_veteran(recruit)
 		names.append(recruit.name)
 		pool.append(recruit)
 	state.tavern.pool = pool
-	state.tavern.next_refresh = state.clock + TAVERN_REFRESH_MINUTES * 60.0
+	state.tavern.next_refresh = state.clock + StrongholdRules.tavern_refresh_minutes(state) * 60.0
+
+
+## A veteran starts a few levels up (perks still to pick) and asks for more pay.
+func _make_veteran(recruit: Dictionary) -> void:
+	var target := _rng.randi_range(3, 4)
+	while int(recruit.level) < target:
+		Progression.add_xp(recruit, Progression.xp_to_next(int(recruit.level)), _rng)
+	recruit.wage = roundi(recruit.wage * 1.5)
+	recruit.fee = roundi(recruit.fee * 2.0)
 
 
 func _add_captive() -> void:
@@ -862,9 +1180,6 @@ func _news(text: String, kind: String, link: Dictionary = {}, action: Dictionary
 # --- State, save and load ---------------------------------------------------
 
 func new_state() -> Dictionary:
-	var buildings := {}
-	for id in StrongholdRules.ORDER:
-		buildings[id] = {"level": 0, "items": []}
 	var now := Time.get_unix_time_from_system()
 	var fresh := {
 		"version": SAVE_VERSION,
@@ -874,14 +1189,16 @@ func new_state() -> Dictionary:
 		"resources": STARTING_RESOURCES.duplicate(),
 		"renown": 0,
 		"unpaid": 0.0,
+		"hungry": false,
 		"fighters": {},
 		"armory": {},
 		"tavern": {"pool": [], "next_refresh": 0.0},
 		"runs": {},
 		"reports": [],
 		"world": _new_world(),
-		"buildings": buildings,
-		"items": {},
+		"buildings": StrongholdRules.new_buildings(),
+		"workers": StrongholdRules.STARTING_WORKERS,
+		"carry": {},
 		"next_item_id": 1,
 		"next_fighter_id": 1,
 		"next_run_id": 1,
@@ -906,7 +1223,8 @@ func new_state() -> Dictionary:
 
 ## Counters. The first-steps guide reads equips, runs_sent, reports_read and hired.
 static func new_stats() -> Dictionary:
-	return {"items_sent": 0, "gold_earned": 0.0, "by_player": {}, "equips": 0, "runs_sent": 0, "reports_read": 0, "hired": 0}
+	return {"items_sent": 0, "gold_earned": 0.0, "by_player": {}, "equips": 0, "runs_sent": 0, "reports_read": 0, "hired": 0,
+		"built": 0}
 
 
 func _new_world() -> Dictionary:
@@ -926,6 +1244,8 @@ func reset() -> void:
 ## Once an hour the old save is kept as stronghold.bak.json before it is replaced.
 func save_game(path: String = SAVE_PATH) -> void:
 	_save_timer = 0.0
+	if _test_run and path == SAVE_PATH:
+		return
 	state.last_tick = Time.get_unix_time_from_system()
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if file == null:
@@ -1028,11 +1348,23 @@ func _normalize(data: Dictionary) -> Dictionary:
 		entry.item = _reread(entry.item)
 	for key in STARTING_RESOURCES:
 		data.resources[key] = int(data.resources.get(key, STARTING_RESOURCES[key]))
-	for id in StrongholdRules.ORDER:
-		if not data.buildings.has(id):
-			data.buildings[id] = {"level": 0, "items": []}
-		data.buildings[id].level = int(data.buildings[id].level)
-		data.buildings[id].items = []
+	data.erase("items")
+	if old_version < 5:
+		# Before phase 3 the buildings were the old prototype economy. Start the new stronghold fresh.
+		data.buildings = StrongholdRules.new_buildings()
+		data.workers = StrongholdRules.STARTING_WORKERS
+	data.workers = int(data.workers)
+	for building_id in data.buildings:
+		var b: Dictionary = data.buildings[building_id]
+		b.level = int(b.level)
+		b.plot = int(b.plot)
+		b.workers = int(b.workers)
+		if not b.build.is_empty():
+			b.build.to = int(b.build.to)
+			b.build.start = float(b.build.start)
+			b.build.end = float(b.build.end)
+	for key in data.carry:
+		data.carry[key] = float(data.carry[key])
 	data.stats.items_sent = int(data.stats.items_sent)
 	for player in data.stats.by_player:
 		data.stats.by_player[player] = int(data.stats.by_player[player])

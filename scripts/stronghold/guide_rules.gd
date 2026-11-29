@@ -1,14 +1,21 @@
 class_name GuideRules
 extends RefCounted
-## First steps for a new player, one at a time, then goals across the map.
+## First steps for a new player, one at a time, then goals that mix raids and the stronghold.
 ## Read from the game state, so it can never get out of step with what the player did.
 
 const STEPS := [
 	{"id": "item", "text": "Hover an item in PoE2 and press %s", "link": {"tab": "Company"}},
 	{"id": "equip", "text": "Equip an item on a fighter", "link": {"tab": "Company"}},
 	{"id": "raid", "text": "Send a warband to Millbrook Farm", "link": {"tab": "War Table", "location": "millbrook"}},
+	{"id": "build", "text": "Build a lumber camp on an empty plot", "link": {"tab": "Stronghold", "empty_plot": true}},
 	{"id": "report", "text": "Read the report when the warband is back", "link": {"tab": "War Table", "reports": true}},
 	{"id": "hire", "text": "Hire one more fighter at the tavern", "link": {"tab": "Tavern"}},
+]
+
+## After the first steps, in order. Done goals are skipped, whatever order they were reached in.
+const GOALS := [
+	["take", "wolfwood"], ["keep", 2], ["take", "ashford"], ["take", "hideout"], ["keep", 3],
+	["take", "crypt"], ["take", "stonewatch"], ["keep", 4], ["take", "redcliff"],
 ]
 
 
@@ -21,6 +28,8 @@ static func step_done(state: Dictionary, step_id: String) -> bool:
 			return int(stats.get("equips", 0)) > 0
 		"raid":
 			return int(stats.get("runs_sent", 0)) > 0
+		"build":
+			return int(stats.get("built", 0)) > 0
 		"report":
 			return int(stats.get("reports_read", 0)) > 0
 		"hire":
@@ -39,11 +48,13 @@ static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: 
 		if step.id == "item":
 			text = text % hotkey if hotkey_works else "Copy an item in PoE2 with Ctrl+C, then click Paste item"
 		return {"kind": "step", "id": step.id, "text": text, "link": step.link, "number": i + 1, "count": STEPS.size()}
-	var by_tier: Array = WorldRules.LOCATIONS.keys()
-	by_tier.sort_custom(func(a: String, b: String) -> bool: return WorldRules.LOCATIONS[a].tier < WorldRules.LOCATIONS[b].tier)
-	for location_id in by_tier:
-		if int(state.world[location_id].beaten) == 0:
-			var loc: Dictionary = WorldRules.LOCATIONS[location_id]
-			return {"kind": "goal", "id": location_id, "text": "Take %s (tier %d)" % [loc.name, loc.tier],
-				"link": {"tab": "War Table", "location": location_id}}
+	for goal in GOALS:
+		if goal[0] == "take" and int(state.world[goal[1]].beaten) == 0:
+			var loc: Dictionary = WorldRules.LOCATIONS[goal[1]]
+			return {"kind": "goal", "id": goal[1], "text": "Take %s (tier %d)" % [loc.name, loc.tier],
+				"link": {"tab": "War Table", "location": goal[1]}}
+		if goal[0] == "keep" and StrongholdRules.keep_level(state) < int(goal[1]):
+			return {"kind": "goal", "id": "keep_%d" % goal[1],
+				"text": "Upgrade the keep to %s" % StrongholdRules.STAGES[int(goal[1]) - 1],
+				"link": {"tab": "Stronghold", "building": "keep"}}
 	return {"kind": "done", "id": "done", "text": "The Borderlands are yours. More lands come soon.", "link": {"tab": "War Table"}}

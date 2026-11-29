@@ -51,7 +51,6 @@ func submit_text(text: String) -> bool:
 	var item := PoeItemParser.parse(text)
 	if item.is_empty():
 		return false
-	item["building"] = ItemRules.building_for(item)
 	item["value"] = ItemRules.value_of(item)
 	item["received_at"] = Time.get_unix_time_from_system()
 	item_received.emit(item)

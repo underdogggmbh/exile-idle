@@ -1,157 +1,374 @@
 class_name StrongholdRules
 extends RefCounted
-## All numbers and formulas of the stronghold in one place. First guesses, balanced later.
-## Everything here is a pure function of the state, so host and client always agree.
+## The stronghold: what each building costs, does and makes, plus storage and the keep's stages.
+## Pure functions of the state, so host and client always agree. Pacing is checked by tests/test_economy.gd.
+##
+## state.buildings: id -> {"kind", "level", "plot", "workers", "build"}. Core buildings use their kind as id
+## and plot -1; plot buildings use "p<plot>". level 0 means the first construction is still going.
+## build is {} or {"to": level, "start": clock, "end": clock, "cost": {...}}.
 
-## Map order, left to right, top to bottom.
-const ORDER := ["armory", "barracks", "war_table", "treasury", "trophy_hall", "bank", "alchemist", "war_room", "market"]
+const RESOURCES := ["provisions", "timber", "stone", "iron"]
+const STAGES := ["Camp", "Outpost", "Castle", "Fortress"]
+const CORE := ["keep", "barracks", "tavern", "war_table"]
+## What can go on an empty plot, in the order the build list shows them.
+const PLOT_KINDS := ["lumber_camp", "farm", "quarry", "infirmary"]
+## Laborers the company starts with. More come from keep upgrades and captives put to work.
+const STARTING_WORKERS := 4
 
+## levels[i] is what level i+1 does. costs[i] and minutes[i] reach level i+1 (index 0 builds it).
+## keep[i] is the keep level needed for level i+1.
 const BUILDINGS := {
-	"armory": {"name": "Armory", "icon": Vector2i(34, 7), "takes": "Weapons and quivers", "effect": "attack"},
-	"barracks": {"name": "Barracks", "icon": Vector2i(35, 0), "takes": "Armour and shields", "effect": "defense"},
-	"war_table": {"name": "War Table", "icon": Vector2i(17, 7), "takes": "Waystones and tablets", "effect": "scouting"},
-	"treasury": {"name": "Treasury", "icon": Vector2i(45, 6), "takes": "Rings, amulets, belts, jewels", "effect": "income"},
-	"trophy_hall": {"name": "Trophy Hall", "icon": Vector2i(40, 16), "takes": "Uniques", "effect": "trophies"},
-	"bank": {"name": "Bank", "icon": Vector2i(41, 4), "takes": "Currency", "effect": "interest"},
-	"alchemist": {"name": "Alchemist", "icon": Vector2i(40, 11), "takes": "Flasks and charms", "effect": "speed"},
-	"war_room": {"name": "War Room", "icon": Vector2i(33, 10), "takes": "Gems", "effect": "discount"},
-	"market": {"name": "Market", "icon": Vector2i(45, 4), "takes": "Everything else, sold on arrival", "effect": "trade"},
+	"keep": {
+		"name": "Keep", "icon": Vector2i(7, 20),
+		"text": "The heart of the stronghold. Its level sets the plots, builders, storage and income.",
+		"levels": [
+			{"plots": 4, "builders": 1, "storage": 250, "income": 30, "settlers": 0},
+			{"plots": 6, "builders": 1, "storage": 500, "income": 45, "settlers": 2},
+			{"plots": 8, "builders": 2, "storage": 1000, "income": 60, "settlers": 2},
+			{"plots": 10, "builders": 2, "storage": 2000, "income": 90, "settlers": 3},
+		],
+		"costs": [{}, {"gold": 100, "timber": 60}, {"gold": 400, "timber": 180, "stone": 120, "iron": 20},
+			{"gold": 1000, "timber": 400, "stone": 350, "iron": 80}],
+		"minutes": [0, 10, 35, 90],
+		"keep": [0, 0, 0, 0],
+	},
+	"barracks": {
+		"name": "Barracks", "icon": Vector2i(8, 20),
+		"text": "Beds for fighters. Fighters at home drill here for XP.",
+		"levels": [{"beds": 6, "drill": 1.0}, {"beds": 8, "drill": 1.25}, {"beds": 10, "drill": 1.5}, {"beds": 12, "drill": 1.75}],
+		"costs": [{}, {"gold": 100, "timber": 60}, {"gold": 250, "timber": 120, "stone": 60},
+			{"gold": 500, "timber": 200, "stone": 150, "iron": 40}],
+		"minutes": [0, 12, 25, 45],
+		"keep": [0, 0, 2, 3],
+	},
+	"tavern": {
+		"name": "Tavern", "icon": Vector2i(1, 20),
+		"text": "New faces looking for work. Captives from raids wait here too.",
+		"levels": [{"faces": 4, "refresh": 60, "veterans": 0.0}, {"faces": 5, "refresh": 45, "veterans": 0.0},
+			{"faces": 6, "refresh": 30, "veterans": 0.4}],
+		"costs": [{}, {"gold": 80, "timber": 40}, {"gold": 220, "timber": 100, "stone": 60}],
+		"minutes": [0, 10, 25],
+		"keep": [0, 0, 2],
+	},
+	"war_table": {
+		"name": "War Table", "icon": Vector2i(17, 7),
+		"text": "Plans the raids. Its level sets how many warbands can be out at once.",
+		"levels": [{"warbands": 2, "scout": 1.0}, {"warbands": 3, "scout": 0.75}, {"warbands": 4, "scout": 0.5}],
+		"costs": [{}, {"gold": 120, "timber": 50, "stone": 30}, {"gold": 300, "timber": 120, "stone": 80, "iron": 30}],
+		"minutes": [0, 15, 30],
+		"keep": [0, 2, 3],
+	},
+	"lumber_camp": {
+		"name": "Lumber Camp", "icon": Vector2i(18, 6), "makes": "timber", "rate": 15.0,
+		"text": "Workers cut timber for building.",
+		"levels": [{"slots": 3, "mult": 1.0}, {"slots": 4, "mult": 1.4}, {"slots": 5, "mult": 1.8}],
+		"costs": [{"gold": 40}, {"gold": 100, "timber": 60, "stone": 15}, {"gold": 220, "timber": 120, "stone": 60}],
+		"minutes": [4, 12, 25],
+		"keep": [1, 1, 2],
+	},
+	"farm": {
+		"name": "Farm", "icon": Vector2i(16, 6), "makes": "provisions", "rate": 15.0,
+		"text": "Workers grow provisions. Every raid packs some.",
+		"levels": [{"slots": 3, "mult": 1.0}, {"slots": 4, "mult": 1.4}, {"slots": 5, "mult": 1.8}],
+		"costs": [{"gold": 40, "timber": 20}, {"gold": 90, "timber": 50}, {"gold": 200, "timber": 100, "stone": 50}],
+		"minutes": [5, 12, 25],
+		"keep": [1, 1, 2],
+	},
+	"quarry": {
+		"name": "Quarry", "icon": Vector2i(1, 11), "makes": "stone", "rate": 10.0,
+		"text": "Workers cut stone. Raids rarely bring stone before tier 5.",
+		"levels": [{"slots": 3, "mult": 1.0}, {"slots": 4, "mult": 1.4}, {"slots": 5, "mult": 1.8}],
+		"costs": [{"gold": 60, "timber": 30}, {"gold": 120, "timber": 60}, {"gold": 250, "timber": 120, "stone": 40}],
+		"minutes": [6, 15, 30],
+		"keep": [1, 1, 2],
+	},
+	"infirmary": {
+		"name": "Infirmary", "icon": Vector2i(43, 11), "single": true,
+		"text": "Wounded fighters in a bed heal faster. Spare PoE2 flasks work as medicine.",
+		"levels": [{"beds": 2, "speed": 1.5}, {"beds": 3, "speed": 2.0}, {"beds": 4, "speed": 2.5}],
+		"costs": [{"gold": 80, "timber": 40, "stone": 20}, {"gold": 160, "timber": 80, "stone": 40},
+			{"gold": 320, "timber": 150, "stone": 100, "iron": 20}],
+		"minutes": [10, 20, 35],
+		"keep": [1, 2, 3],
+	},
 }
 
-const MAX_LEVEL := 10
-const STAGES := [
-	{"name": "Camp", "levels": 0},
-	{"name": "Outpost", "levels": 8},
-	{"name": "Keep", "levels": 20},
-	{"name": "Fortress", "levels": 36},
-]
-
-const BASE_INCOME := 0.5 ## gold per minute, always. Low on purpose: raids pay the wages.
-const SELL_MULTIPLIER := 4 ## selling a stored item pays value x this
-const OFFLINE_CAP_SECONDS := 8 * 3600
+## The armory is part of the stronghold map but has no levels: it is the Company tab.
+const ARMORY := {"name": "Armory", "icon": Vector2i(38, 3), "text": "Every PoE2 item lands here. Gear up your fighters."}
+const SELL_MULTIPLIER := 4 ## selling an item pays value x this
 
 
-static func building_name(id: String) -> String:
-	return BUILDINGS.get(id, {}).get("name", id)
+static func new_buildings() -> Dictionary:
+	var out := {}
+	for kind in CORE:
+		out[kind] = {"kind": kind, "level": 1, "plot": -1, "workers": 0, "build": {}}
+	return out
 
 
-static func power(state: Dictionary, id: String) -> int:
-	var total := 0
-	for item_id in state.buildings[id].items:
-		total += state.items[str(item_id)].value
-	return total
+static func building_name(kind: String) -> String:
+	return BUILDINGS.get(kind, {}).get("name", kind.capitalize())
 
+
+static func max_level(kind: String) -> int:
+	return BUILDINGS[kind].levels.size()
+
+
+## What a building kind does at a level (1 based). Level 0 counts as nothing.
+static func info(kind: String, level: int) -> Dictionary:
+	if level <= 0:
+		return {}
+	return BUILDINGS[kind].levels[mini(level, max_level(kind)) - 1]
+
+
+static func icon(kind: String, level: int = 1) -> Vector2i:
+	if kind == "keep":
+		return [Vector2i(7, 20), Vector2i(4, 20), Vector2i(2, 19), Vector2i(5, 19)][clampi(level, 1, 4) - 1]
+	return BUILDINGS[kind].icon
+
+
+static func cost(kind: String, to_level: int) -> Dictionary:
+	return BUILDINGS[kind].costs[to_level - 1]
+
+
+static func build_minutes(kind: String, to_level: int) -> float:
+	return float(BUILDINGS[kind].minutes[to_level - 1])
+
+
+static func keep_needed(kind: String, to_level: int) -> int:
+	return BUILDINGS[kind].keep[to_level - 1]
+
+
+# --- The keep and what it sets ------------------------------------------------
 
 static func level(state: Dictionary, id: String) -> int:
-	return state.buildings[id].level
+	return int(state.buildings.get(id, {}).get("level", 0))
 
 
-static func total_levels(state: Dictionary) -> int:
-	var total := 0
-	for id in ORDER:
-		total += state.buildings[id].level
-	return total
+static func keep_level(state: Dictionary) -> int:
+	return maxi(1, level(state, "keep"))
 
 
-static func stage_index(state: Dictionary) -> int:
-	var levels := total_levels(state)
-	var index := 0
-	for i in STAGES.size():
-		if levels >= STAGES[i].levels:
-			index = i
-	return index
+static func stage(state: Dictionary) -> String:
+	return STAGES[keep_level(state) - 1]
 
 
-## Gold per minute that one building produces before multipliers.
-static func building_income(state: Dictionary, id: String) -> float:
-	var lvl := level(state, id)
-	if lvl == 0:
-		return 0.0
-	match id:
-		"treasury":
-			return power(state, id) * 0.10 * lvl
-		"bank":
-			return power(state, id) * 0.05 * lvl
-		"war_table":
-			return power(state, id) * 0.03 * lvl
-	return 0.0
+static func plots(state: Dictionary) -> int:
+	return info("keep", keep_level(state)).plots
 
 
-static func speed_multiplier(state: Dictionary) -> float:
-	var lvl := level(state, "alchemist")
-	return 1.0 + minf(power(state, "alchemist") * 0.002 * lvl, 2.0)
+static func builders(state: Dictionary) -> int:
+	return info("keep", keep_level(state)).builders
 
 
-static func trophy_multiplier(state: Dictionary) -> float:
-	var lvl := level(state, "trophy_hall")
-	if lvl == 0:
-		return 1.0
-	var uniques: int = state.buildings.trophy_hall.items.size()
-	return 1.0 + uniques * 0.05 * (1.0 + 0.2 * (lvl - 1))
+static func builders_busy(state: Dictionary) -> int:
+	return state.buildings.values().filter(func(b: Dictionary) -> bool: return not b.build.is_empty()).size()
 
 
-static func upgrade_discount(state: Dictionary) -> float:
-	var lvl := level(state, "war_room")
-	return minf(power(state, "war_room") * 0.003 * lvl, 0.5)
+static func storage(state: Dictionary) -> int:
+	return info("keep", keep_level(state)).storage
+
+
+static func gold_per_hour(state: Dictionary) -> float:
+	return float(info("keep", keep_level(state)).income)
 
 
 static func gold_per_minute(state: Dictionary) -> float:
-	var raw := BASE_INCOME
-	for id in ["treasury", "bank", "war_table"]:
-		raw += building_income(state, id)
-	return raw * speed_multiplier(state) * trophy_multiplier(state)
+	return gold_per_hour(state) / 60.0
 
 
-static func attack(state: Dictionary) -> int:
-	return power(state, "armory") * level(state, "armory")
+# --- Core buildings -----------------------------------------------------------
+
+static func beds(state: Dictionary) -> int:
+	return info("barracks", maxi(1, level(state, "barracks"))).beds
 
 
-static func defense(state: Dictionary) -> int:
-	return power(state, "barracks") * level(state, "barracks")
+static func drill_multiplier(state: Dictionary) -> float:
+	return info("barracks", maxi(1, level(state, "barracks"))).drill
 
 
-static func upgrade_cost(state: Dictionary, id: String) -> int:
-	var lvl := level(state, id)
-	return roundi(40.0 * pow(1.75, lvl - 1) * (1.0 - upgrade_discount(state)))
+static func tavern_faces(state: Dictionary) -> int:
+	return info("tavern", maxi(1, level(state, "tavern"))).faces
 
 
-static func can_upgrade(state: Dictionary, id: String) -> bool:
-	var lvl := level(state, id)
-	return lvl > 0 and lvl < MAX_LEVEL and state.gold >= upgrade_cost(state, id)
+static func tavern_refresh_minutes(state: Dictionary) -> float:
+	return float(info("tavern", maxi(1, level(state, "tavern"))).refresh)
 
 
-## Gold paid out the moment an item arrives.
-static func arrival_gold(state: Dictionary, id: String, value: int) -> int:
-	match id:
-		"bank":
-			return value * 3
-		"market":
-			return value * (3 + level(state, id))
-	return value
+static func veteran_chance(state: Dictionary) -> float:
+	return info("tavern", maxi(1, level(state, "tavern"))).veterans
+
+
+static func warbands(state: Dictionary) -> int:
+	return info("war_table", maxi(1, level(state, "war_table"))).warbands
+
+
+static func scout_multiplier(state: Dictionary) -> float:
+	return info("war_table", maxi(1, level(state, "war_table"))).scout
+
+
+## The built infirmary's {"id", "beds", "speed"}, or {} if there is none yet.
+static func infirmary(state: Dictionary) -> Dictionary:
+	for id in state.buildings:
+		var b: Dictionary = state.buildings[id]
+		if b.kind == "infirmary" and int(b.level) > 0:
+			var data := info("infirmary", int(b.level))
+			return {"id": id, "beds": data.beds, "speed": data.speed}
+	return {}
+
+
+# --- Production and workers ---------------------------------------------------
+
+static func slots(state: Dictionary, id: String) -> int:
+	var b: Dictionary = state.buildings.get(id, {})
+	if b.is_empty() or not BUILDINGS[b.kind].has("makes") or int(b.level) <= 0:
+		return 0
+	return info(b.kind, int(b.level)).slots
+
+
+static func workers_assigned(state: Dictionary) -> int:
+	var total := 0
+	for b in state.buildings.values():
+		total += int(b.workers)
+	return total
+
+
+static func workers_free(state: Dictionary) -> int:
+	return int(state.workers) - workers_assigned(state)
+
+
+## Free slots in buildings that are built, so idle workers have somewhere to go.
+static func open_slots(state: Dictionary) -> int:
+	var total := 0
+	for id in state.buildings:
+		total += maxi(0, slots(state, id) - int(state.buildings[id].workers))
+	return total
+
+
+## Per hour, for one building at its current level and workers.
+static func output_per_hour(state: Dictionary, id: String) -> float:
+	var b: Dictionary = state.buildings.get(id, {})
+	if b.is_empty() or not BUILDINGS[b.kind].has("makes") or int(b.level) <= 0:
+		return 0.0
+	return float(BUILDINGS[b.kind].rate) * info(b.kind, int(b.level)).mult * int(b.workers)
+
+
+## resource -> per hour, for the whole stronghold.
+static func production_per_hour(state: Dictionary) -> Dictionary:
+	var out := {}
+	for id in state.buildings:
+		var amount := output_per_hour(state, id)
+		if amount > 0.0:
+			var key: String = BUILDINGS[state.buildings[id].kind].makes
+			out[key] = out.get(key, 0.0) + amount
+	return out
+
+
+# --- Building and upgrading ---------------------------------------------------
+
+static func can_afford(state: Dictionary, price: Dictionary) -> bool:
+	return missing(state, price).is_empty()
+
+
+## resource -> how much is missing.
+static func missing(state: Dictionary, price: Dictionary) -> Dictionary:
+	var out := {}
+	for key in price:
+		var have: float = state.gold if key == "gold" else float(state.resources.get(key, 0))
+		if have < price[key]:
+			out[key] = int(ceil(price[key] - have))
+	return out
+
+
+static func missing_text(state: Dictionary, price: Dictionary) -> String:
+	var parts := PackedStringArray()
+	var gap := missing(state, price)
+	for key in gap:
+		parts.append("%d %s" % [gap[key], key])
+	return "Needs %s more." % ", ".join(parts)
+
+
+## Why a building cannot be upgraded right now, or "".
+static func upgrade_problem(state: Dictionary, id: String) -> String:
+	var b: Dictionary = state.buildings.get(id, {})
+	if b.is_empty():
+		return "Nothing here."
+	var to := int(b.level) + 1
+	if int(b.level) >= max_level(b.kind):
+		return "Fully upgraded."
+	if not b.build.is_empty():
+		return "Already under construction."
+	if keep_level(state) < keep_needed(b.kind, to):
+		return "Needs the keep at level %d (%s)." % [keep_needed(b.kind, to), STAGES[keep_needed(b.kind, to) - 1]]
+	if builders_busy(state) >= builders(state):
+		return "All builders are busy."
+	if not can_afford(state, cost(b.kind, to)):
+		return missing_text(state, cost(b.kind, to))
+	return ""
+
+
+## Why a kind cannot go on a plot right now, or "".
+static func build_problem(state: Dictionary, plot: int, kind: String) -> String:
+	if plot < 0 or plot >= plots(state):
+		return "This plot opens with a bigger keep."
+	if state.buildings.has("p%d" % plot):
+		return "Something already stands here."
+	if not kind in PLOT_KINDS:
+		return "That cannot go on a plot."
+	if BUILDINGS[kind].get("single", false) and state.buildings.values().any(func(b: Dictionary) -> bool: return b.kind == kind):
+		return "You can only have one %s." % building_name(kind).to_lower()
+	if keep_level(state) < keep_needed(kind, 1):
+		return "Needs the keep at level %d." % keep_needed(kind, 1)
+	if builders_busy(state) >= builders(state):
+		return "All builders are busy."
+	if not can_afford(state, cost(kind, 1)):
+		return missing_text(state, cost(kind, 1))
+	return ""
+
+
+## True when a free builder could start something the stronghold can afford.
+static func anything_to_build(state: Dictionary) -> bool:
+	if builders_busy(state) >= builders(state):
+		return false
+	for id in state.buildings:
+		if upgrade_problem(state, id) == "":
+			return true
+	for plot in plots(state):
+		for kind in PLOT_KINDS:
+			if build_problem(state, plot, kind) == "":
+				return true
+	return false
+
+
+# --- Words for the screen -----------------------------------------------------
+
+## What a building does at a level, in one short line.
+static func effect_text(kind: String, lvl: int) -> String:
+	if lvl <= 0:
+		return "Not built yet."
+	var d := info(kind, lvl)
+	match kind:
+		"keep":
+			return "%s: %d plots, %d builder%s, stores %d of each resource, %d gold per hour." % [
+				STAGES[lvl - 1], d.plots, d.builders, "" if d.builders == 1 else "s", d.storage, d.income]
+		"barracks":
+			return "%d beds. Fighters at home drill at %d%% speed." % [d.beds, roundi(d.drill * 100.0)]
+		"tavern":
+			var text := "%d new faces every %d minutes." % [d.faces, d.refresh]
+			if d.veterans > 0.0:
+				text += " Some are veterans with a few levels."
+			return text
+		"war_table":
+			var text := "Up to %d warbands out at once." % d.warbands
+			if d.scout < 1.0:
+				text += " Scouting costs %d%% less." % roundi((1.0 - d.scout) * 100.0)
+			return text
+		"infirmary":
+			return "%d beds. Wounds heal %sx as fast in a bed." % [d.beds, String.num(d.speed, 1).trim_suffix(".0")]
+	if BUILDINGS[kind].has("makes"):
+		return "%d worker slots. Each worker makes %s %s per hour." % [
+			d.slots, String.num(float(BUILDINGS[kind].rate) * d.mult, 1).trim_suffix(".0"), BUILDINGS[kind].makes]
+	return ""
 
 
 static func sell_price(item: Dictionary) -> int:
-	return item.value * SELL_MULTIPLIER
-
-
-## One line that explains what a building currently does, for the side panel.
-static func effect_text(state: Dictionary, id: String) -> String:
-	var lvl := level(state, id)
-	if lvl == 0:
-		return "Send a matching item to build it."
-	match id:
-		"treasury", "bank", "war_table":
-			return "Makes %.1f gold per minute." % (building_income(state, id) * speed_multiplier(state) * trophy_multiplier(state))
-		"armory":
-			return "Army attack %d." % attack(state)
-		"barracks":
-			return "Army defense %d." % defense(state)
-		"alchemist":
-			return "All income %d%% faster." % roundi((speed_multiplier(state) - 1.0) * 100.0)
-		"trophy_hall":
-			return "All income +%d%% from %d trophies." % [roundi((trophy_multiplier(state) - 1.0) * 100.0), state.buildings.trophy_hall.items.size()]
-		"war_room":
-			return "Upgrades %d%% cheaper." % roundi(upgrade_discount(state) * 100.0)
-		"market":
-			return "Pays %dx value for everything it sells." % (3 + lvl)
-	return ""
+	return int(item.get("value", 1)) * SELL_MULTIPLIER

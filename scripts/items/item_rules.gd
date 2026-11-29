@@ -1,19 +1,6 @@
 class_name ItemRules
 extends RefCounted
-## Decides which stronghold building an item goes to and how much it is worth.
-## Values are first guesses and get balanced later.
-
-const BUILDINGS := {
-	"armory": "Armory",
-	"barracks": "Barracks",
-	"treasury": "Treasury",
-	"alchemist": "Alchemist",
-	"war_room": "War Room",
-	"bank": "Bank",
-	"war_table": "War Table",
-	"trophy_hall": "Trophy Hall",
-	"market": "Market",
-}
+## How much an item is worth, for selling. Values are first guesses and get balanced later.
 
 const WEAPON_CLASSES := [
 	"Wands", "Staves", "Sceptres", "Bows", "Crossbows", "Quarterstaves", "Spears", "Flails",
@@ -49,34 +36,20 @@ const CURRENCY_VALUE := {
 }
 
 
-static func building_for(item: Dictionary) -> String:
+## True for currency and other stackable orbs, essences, runes and the like.
+static func is_currency(item: Dictionary) -> bool:
 	var item_class: String = item.get("item_class", "")
-	var rarity: String = item.get("rarity", "")
-	if rarity == "Unique":
-		return "trophy_hall"
-	if item_class.contains("Gem"):
-		return "war_room"
-	if item_class.contains("Waystone") or item_class.contains("Tablet"):
-		return "war_table"
-	if item_class in WEAPON_CLASSES:
-		return "armory"
-	if item_class in ARMOUR_CLASSES:
-		return "barracks"
-	if item_class in JEWELLERY_CLASSES:
-		return "treasury"
-	if item_class in FLASK_CLASSES or item_class.contains("Flask"):
-		return "alchemist"
-	if rarity == "Currency":
-		return "bank"
+	if item.get("rarity", "") == "Currency":
+		return true
 	for word in CURRENCY_WORDS:
 		if item_class.contains(word):
-			return "bank"
-	return "market"
+			return true
+	return false
 
 
 static func value_of(item: Dictionary) -> int:
 	var rarity: String = item.get("rarity", "Normal")
-	if building_for(item) == "bank":
+	if is_currency(item):
 		return maxi(1, roundi(_currency_value(item.get("name", "")) * item.get("stack_size", 1)))
 
 	var value: float = RARITY_VALUE.get(rarity, 1.0)

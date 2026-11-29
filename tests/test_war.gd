@@ -32,7 +32,7 @@ func _run() -> bool:
 	hold.state = hold.new_state()
 	_fix_company(hold)
 	hold.advance(1.0)
-	check("tavern filled on first tick", hold.state.tavern.pool.size(), Stronghold.TAVERN_SIZE)
+	check("tavern filled on first tick", hold.state.tavern.pool.size(), StrongholdRules.tavern_faces(hold.state))
 
 	var members := _all_members(hold)
 	hold.state.resources.provisions = 0
@@ -90,7 +90,7 @@ func _run() -> bool:
 	var count_before: int = hold.state.fighters.size()
 	check("hire works", hold.hire(0).ok, true)
 	check("company grew", hold.state.fighters.size(), count_before + 1)
-	while hold.state.fighters.size() < Stronghold.BEDS:
+	while hold.state.fighters.size() < hold.beds():
 		hold.state.tavern.pool.append(CompanyRules.new_recruit(rng, "farmhand"))
 		hold.hire(hold.state.tavern.pool.size() - 1)
 	hold.state.tavern.pool.append(CompanyRules.new_recruit(rng, "farmhand"))
