@@ -26,7 +26,7 @@ const STAGES := [
 	{"name": "Fortress", "levels": 36},
 ]
 
-const BASE_INCOME := 2.0 ## gold per minute, always
+const BASE_INCOME := 0.5 ## gold per minute, always. Low on purpose: raids pay the wages.
 const SELL_MULTIPLIER := 4 ## selling a stored item pays value x this
 const OFFLINE_CAP_SECONDS := 8 * 3600
 

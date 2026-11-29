@@ -40,7 +40,11 @@ const BACKGROUNDS := {
 		"text": "Quiet, patient, unexpectedly fast."},
 	"sellsword": {"name": "Sellsword", "str": [18, 24], "dex": [18, 24], "int": [12, 16], "life": [56, 64], "wage": [24, 32], "fee": 160,
 		"text": "A professional. Expects to be paid like one."},
+	"captive": {"name": "Captive", "str": [10, 18], "dex": [10, 18], "int": [6, 14], "life": [40, 50], "wage": [4, 6], "fee": 10,
+		"text": "Taken on a raid. Fights for food and a second chance."},
 }
+## Backgrounds the tavern offers. Captives only come from raids.
+const TAVERN_BACKGROUNDS := ["farmhand", "poacher", "hedge_knight", "witch", "deserter", "brawler", "monk", "sellsword"]
 
 ## Traits with small, clear effects. "stats" adds to the fighter like gear does.
 const TRAITS := {
@@ -73,7 +77,7 @@ const EPITHETS := [
 ## taken_names: names already in the company, so nobody shares a first name.
 static func new_recruit(rng: RandomNumberGenerator, background: String = "", taken_names: Array = []) -> Dictionary:
 	if background == "" or not BACKGROUNDS.has(background):
-		background = BACKGROUNDS.keys()[rng.randi() % BACKGROUNDS.size()]
+		background = TAVERN_BACKGROUNDS[rng.randi() % TAVERN_BACKGROUNDS.size()]
 	var bg: Dictionary = BACKGROUNDS[background]
 	var traits: Array = []
 	var trait_ids: Array = TRAITS.keys()
@@ -114,8 +118,21 @@ static func new_recruit(rng: RandomNumberGenerator, background: String = "", tak
 		"fee": bg.fee,
 		"equipment": equipment,
 		"status": "idle",
+		"run": "",
 		"wound": {},
+		"focus": main_attribute(bg),
+		"perks": [],
+		"perk_choices": [],
 	}
+
+
+## The attribute a background is best at, used as the default training focus.
+static func main_attribute(bg: Dictionary) -> String:
+	var best := "str"
+	for key in ["dex", "int"]:
+		if bg[key][1] > bg[best][1]:
+			best = key
+	return best
 
 
 static func _conflicts(trait_id: String, traits: Array) -> bool:

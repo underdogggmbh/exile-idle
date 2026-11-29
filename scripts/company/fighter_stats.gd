@@ -30,7 +30,8 @@ static func item_stats(item: Dictionary) -> Dictionary:
 	return _item_cache[key]
 
 
-static func compute(fighter: Dictionary, armory: Dictionary) -> Dictionary:
+## extra: company-wide modifiers, for example low morale.
+static func compute(fighter: Dictionary, armory: Dictionary, extra: Dictionary = {}) -> Dictionary:
 	var mods := {}
 	var defence := {"armour": 0.0, "evasion": 0.0, "energy_shield": 0.0, "block": 0.0, "spirit": 0.0}
 	var weapon: Dictionary = UNARMED
@@ -39,6 +40,8 @@ static func compute(fighter: Dictionary, armory: Dictionary) -> Dictionary:
 
 	for trait_id in fighter.get("traits", []):
 		_merge(mods, CompanyRules.TRAITS.get(trait_id, {}).get("stats", {}))
+	_merge(mods, Progression.bonus_stats(fighter))
+	_merge(mods, extra)
 	for slot in CompanyRules.SLOTS:
 		var id: String = fighter.equipment.get(slot, "")
 		if id == "" or not armory.has(id):
@@ -180,7 +183,7 @@ static func skill_element(skill_name: String) -> String:
 
 
 ## What the fighter would look like with this item in this slot (displaced items come off).
-static func with_item(fighter: Dictionary, armory: Dictionary, item: Dictionary, slot: String) -> Dictionary:
+static func with_item(fighter: Dictionary, armory: Dictionary, item: Dictionary, slot: String, extra: Dictionary = {}) -> Dictionary:
 	var trial := fighter.duplicate(true)
 	for displaced in CompanyRules.displaced_slots(item, slot, fighter.equipment, armory):
 		trial.equipment[displaced] = ""
@@ -188,7 +191,7 @@ static func with_item(fighter: Dictionary, armory: Dictionary, item: Dictionary,
 		if trial.equipment[other_slot] == item.id:
 			trial.equipment[other_slot] = ""
 	trial.equipment[slot] = item.id
-	return compute(trial, armory)
+	return compute(trial, armory, extra)
 
 
 ## The best slot for an item on this fighter, with the power change.
