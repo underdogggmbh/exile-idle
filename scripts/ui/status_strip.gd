@@ -100,6 +100,9 @@ func _build_runs() -> void:
 	UiKit.clear(_runs_box)
 	_run_labels.clear()
 	var timers: Array = []
+	var incoming: Dictionary = Stronghold.state.raid.incoming
+	if not incoming.is_empty():
+		timers.append({"id": "raid", "end": -1.0, "kind": "raid"})
 	for run in Stronghold.state.runs.values():
 		timers.append({"id": run.id, "end": float(run.end), "kind": "run"})
 	for building_id in Stronghold.state.buildings:
@@ -116,7 +119,12 @@ func _build_runs() -> void:
 		var timer: Dictionary = timers[i]
 		var chip: Button
 		var what := ""
-		if timer.kind == "run":
+		if timer.kind == "raid":
+			what = "Raiders"
+			chip = UiKit.chip("", "bad", func() -> void: navigate.emit({"tab": "Stronghold", "building": "walls"}))
+			chip.icon = Tiles.texture(StrongholdMap.WARNING)
+			chip.tooltip_text = "%s are on their way. Fighters at home and the walls defend, or pay them to turn back." % incoming.place.name
+		elif timer.kind == "run":
 			var run: Dictionary = Stronghold.state.runs[timer.id]
 			what = WorldRules.run_place(run).get("name", "far lands")
 			var link := {"tab": "War Table", "location": run.location}
@@ -144,7 +152,11 @@ func _tick() -> void:
 	for timer_id in _run_labels:
 		var entry: Dictionary = _run_labels[timer_id]
 		var end := 0.0
-		if entry.kind == "run":
+		if entry.kind == "raid":
+			var incoming: Dictionary = Stronghold.state.raid.incoming
+			if not incoming.is_empty():
+				entry.button.text = "Raiders, here in %s" % UiKit.duration(float(incoming.arrive) - Stronghold.state.clock)
+		elif entry.kind == "run":
 			end = float(Stronghold.state.runs.get(timer_id, {}).get("end", 0.0))
 			entry.button.text = "%s, back in %s" % [entry.place, UiKit.duration(end - Stronghold.state.clock)]
 		else:

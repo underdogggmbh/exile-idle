@@ -3,11 +3,13 @@ extends Node
 ## an item arrived, nothing was copied, a warband is back, a level up. No music, no loops.
 ## Volume and mute live in Settings. Available as "Sfx".
 
-## id: [file, volume in dB (evens out the files), priority when several fire at once]
+## id: [file, volume in dB (evens out the files), priority when several fire at once, pitch (optional)]
 const SOUNDS := {
 	"item": ["res://assets/kenney/interface-sounds/confirmation_001.ogg", -5.0, 1],
 	"upgrade": ["res://assets/kenney/interface-sounds/confirmation_002.ogg", -2.0, 2],
 	"miss": ["res://assets/kenney/interface-sounds/question_004.ogg", -7.0, 1],
+	# Raiders on their way: the question blip, lower and a bit louder, so it never sounds like a missed Ctrl+B.
+	"warn": ["res://assets/kenney/interface-sounds/question_004.ogg", -3.0, 5, 0.62],
 	"level": ["res://assets/kenney/music-jingles/jingles_STEEL10.ogg", -6.0, 3],
 	"loss": ["res://assets/kenney/music-jingles/jingles_PIZZA01.ogg", -6.0, 4],
 	"win": ["res://assets/kenney/music-jingles/jingles_PIZZA02.ogg", -5.0, 4],
@@ -15,6 +17,7 @@ const SOUNDS := {
 ## Which news kinds make a sound.
 const NEWS_SOUNDS := {
 	"item": "item", "upgrade": "upgrade", "level": "level", "win": "win", "loss": "loss", "built": "upgrade", "keep": "level",
+	"raid": "warn",
 }
 ## After a sound, others wait this long, so a burst of news is one sound, not a pile.
 const QUIET_AFTER := 1.2
@@ -29,6 +32,8 @@ func _ready() -> void:
 		var player := AudioStreamPlayer.new()
 		player.stream = load(SOUNDS[id][0])
 		player.volume_db = SOUNDS[id][1]
+		if SOUNDS[id].size() > 3:
+			player.pitch_scale = SOUNDS[id][3]
 		add_child(player)
 		_players[id] = player
 	_apply_volume()

@@ -301,6 +301,14 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 	trip.size_flags_vertical = SIZE_SHRINK_CENTER
 	UiKit.tip(trip, UiKit.TIPS.provisions + "\nYou have %d." % Stronghold.state.resources.provisions)
 	info.add_child(trip)
+	var incoming: Dictionary = Stronghold.state.raid.incoming
+	if not incoming.is_empty():
+		var left: float = float(incoming.arrive) - Stronghold.state.clock
+		if minutes * 60.0 > left:
+			var late := UiKit.label("Raiders reach the walls in %s. This warband is back after that and cannot help defend." % UiKit.duration(left),
+				UiKit.SMALL, Tiles.WARN)
+			late.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_body.add_child(late)
 	var full: bool = Stronghold.state.runs.size() >= StrongholdRules.warbands(Stronghold.state)
 	var send := UiKit.primary(send_text % UiKit.plural(members.size(), "fighter"), func() -> void:
 		if send_call.call(_members()):
@@ -500,7 +508,11 @@ func _report_card(report: Dictionary, open: bool, index: int) -> Control:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 10)
 	column.add_child(head)
-	head.add_child(UiKit.label(OUTCOME_WORDS[report.outcome], UiKit.LARGE, OUTCOME_COLORS[report.outcome]))
+	var defense: bool = report.get("kind", "") == "defense"
+	var outcome_word: String = OUTCOME_WORDS[report.outcome]
+	if defense:
+		outcome_word = "Held" if report.outcome == "victory" else "Raided"
+	head.add_child(UiKit.label(outcome_word, UiKit.LARGE, OUTCOME_COLORS[report.outcome]))
 	var where := UiKit.short_label(report.location_name, UiKit.LARGE)
 	head.add_child(where)
 	head.add_child(UiKit.label("%s ago" % UiKit.duration(Stronghold.state.clock - float(report.at)), UiKit.SMALL, Tiles.TEXT_DIM))
@@ -508,8 +520,11 @@ func _report_card(report: Dictionary, open: bool, index: int) -> Control:
 	var loot := HBoxContainer.new()
 	loot.add_theme_constant_override("separation", 6)
 	column.add_child(loot)
-	if report.loot.is_empty():
+	if report.loot.is_empty() and report.get("lost", {}).is_empty():
 		loot.add_child(UiKit.label("No loot.", UiKit.SMALL, Tiles.TEXT_DIM))
+	for key in report.get("lost", {}):
+		loot.add_child(UiKit.tip(Tiles.icon_rect(Tiles.RESOURCE_ICONS.get(key, Tiles.UNKNOWN), 18), key.capitalize()))
+		loot.add_child(UiKit.label("-%d" % report.lost[key], UiKit.BODY, Tiles.BAD))
 	for key in report.loot:
 		loot.add_child(UiKit.tip(Tiles.icon_rect(Tiles.RESOURCE_ICONS.get(key, Tiles.UNKNOWN), 18), key.capitalize()))
 		loot.add_child(UiKit.label("+%d" % report.loot[key], UiKit.BODY, Tiles.GOLD if key == "gold" else Tiles.TEXT))
@@ -535,6 +550,8 @@ func _report_card(report: Dictionary, open: bool, index: int) -> Control:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		column.add_child(l)
 
+	if defense:
+		return card
 	var again: Array = report.members.filter(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
 	if again.size() == report.members.size() and Stronghold.location_open(report.location):
 		column.add_child(UiKit.primary("Send them again", func() -> void:

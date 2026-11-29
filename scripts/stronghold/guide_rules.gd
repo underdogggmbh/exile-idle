@@ -12,9 +12,15 @@ const STEPS := [
 	{"id": "hire", "text": "Hire one more fighter at the tavern", "link": {"tab": "Tavern"}},
 ]
 
+const BUILD_GOALS := {
+	"forge": "Build a forge: salvage spare gear for iron, craft with your orbs",
+	"library": "Build a library: your fighters learn skills from PoE2 gems",
+}
+
 ## After the first steps, in order. Done goals are skipped, whatever order they were reached in.
 const GOALS := [
-	["take", "wolfwood"], ["keep", 2], ["build", "forge"], ["take", "ashford"], ["take", "hideout"], ["keep", 3],
+	["take", "wolfwood"], ["keep", 2], ["walls", 2], ["build", "forge"], ["take", "ashford"], ["take", "hideout"],
+	["build", "library"], ["keep", 3],
 	["take", "crypt"], ["take", "stonewatch"], ["take", "redcliff"], ["war_table", 2], ["take", "ember_village"],
 	["keep", 4], ["take", "blackfort"], ["war_table", 3], ["take", "stormhold"], ["take", "frostspire"],
 ]
@@ -63,8 +69,11 @@ static func current(state: Dictionary, hotkey: String = "Ctrl+B", hotkey_works: 
 			return {"kind": "goal", "id": "war_table_%d" % goal[1],
 				"text": "Upgrade the war table to reach %s" % WorldRules.REGIONS[region].name,
 				"link": {"tab": "Stronghold", "building": "war_table"}}
+		if goal[0] == "walls" and StrongholdRules.level(state, "walls") < int(goal[1]):
+			return {"kind": "goal", "id": "walls_%d" % goal[1],
+				"text": "Build %s: raiders strike back" % StrongholdRules.info("walls", int(goal[1])).name.to_lower(),
+				"link": {"tab": "Stronghold", "building": "walls"}}
 		if goal[0] == "build" and not state.buildings.values().any(func(b: Dictionary) -> bool: return b.kind == goal[1]):
-			return {"kind": "goal", "id": "build_" + goal[1],
-				"text": "Build a %s: salvage spare gear for iron, craft with your orbs" % StrongholdRules.building_name(goal[1]).to_lower(),
+			return {"kind": "goal", "id": "build_" + goal[1], "text": BUILD_GOALS[goal[1]],
 				"link": {"tab": "Stronghold", "empty_plot": true}}
 	return {"kind": "done", "id": "done", "text": "The Frost King is beaten. The stronghold is yours.", "link": {"tab": "War Table"}}

@@ -1,8 +1,8 @@
 class_name StrongholdMap
 extends Control
 ## The stronghold seen from above: the keep and the core buildings in the middle, plots around them,
-## and walls that grow with the keep (fence, gate, stone walls, towers). Drawn on a 48 px grid and
-## scaled to fit, like the world map. Click a building or a plot to select it.
+## and walls that grow with their level (palisade, stone walls with a watchtower, towers, great walls).
+## Drawn on a 48 px grid and scaled to fit, like the world map. Click a building, a plot or the gate.
 
 signal selection_changed(target: String)
 
@@ -13,7 +13,7 @@ const LABEL_SIZE := 15
 ## Selection targets: a building id, "armory", or "plot:N".
 const CORE_CELLS := {
 	"barracks": Vector2i(4, 2), "keep": Vector2i(7, 2), "tavern": Vector2i(10, 2),
-	"war_table": Vector2i(5, 4), "armory": Vector2i(9, 4),
+	"war_table": Vector2i(5, 4), "armory": Vector2i(9, 4), "walls": Vector2i(7, ROWS - 1),
 }
 ## Plot positions in the order they open with the keep (4, 6, 8, then 10 plots).
 const PLOT_CELLS := [
@@ -26,6 +26,7 @@ const TOWER := Vector2i(4, 19)
 const DIRT := Vector2i(2, 0)
 const PLUS := Vector2i(36, 20)
 const SHOVEL := Vector2i(42, 5)
+const WARNING := Vector2i(35, 21)
 const DECOR_TINT := Color(0.55, 0.55, 0.6, 0.6)
 
 var selected := ""
@@ -78,7 +79,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2(CELL, CELL) * 0.5, full - Vector2(CELL, CELL)), Color(Tiles.PANEL_LIGHT, 0.35))
 	for deco in _decorations:
 		_tile(deco.cell, deco.tile, DECOR_TINT)
-	_draw_walls(StrongholdRules.keep_level(state))
+	_draw_walls(maxi(1, StrongholdRules.level(state, "walls")))
 
 	for target in CORE_CELLS:
 		var cell: Vector2i = CORE_CELLS[target]
@@ -86,6 +87,13 @@ func _draw() -> void:
 		if target == "armory":
 			_tile(cell, StrongholdRules.ARMORY.icon)
 			_label(cell, "Armory", Tiles.TEXT)
+			continue
+		if target == "walls":
+			var walls: Dictionary = state.buildings.walls
+			_label(cell - Vector2i(0, 1), "Walls", Tiles.TEXT, "Lv %d" % walls.level, Tiles.TEXT_DIM, -20.0)
+			_draw_build(walls, cell)
+			if not state.raid.incoming.is_empty():
+				_tile(cell, WARNING, Color.WHITE, Vector2(CELL * 1.05, CELL * 0.2), 0.6)
 			continue
 		var b: Dictionary = state.buildings[target]
 		_tile(cell, StrongholdRules.icon(b.kind, int(b.level)))
@@ -117,26 +125,33 @@ func _draw() -> void:
 			_label(cell, "Locked", Tiles.TEXT_DIM)
 
 
-## Fence for a camp, a gate for an outpost, stone walls for a castle, towers for a fortress.
-func _draw_walls(keep_level: int) -> void:
-	# Quiet, so the buildings stand out. Stone walls a little stronger than the fence.
-	var tint := Color(1, 1, 1, 0.6 if keep_level >= 3 else 0.42)
+## A palisade with a gate, then stone walls with a watchtower, towers on every corner, and great walls.
+func _draw_walls(walls_level: int) -> void:
+	# Quiet, so the buildings stand out. Stone a little stronger than the fence.
+	var stone := walls_level >= 2
+	var tint := Color(1, 1, 1, 0.6 if stone else 0.42)
 	var gate := Vector2i(7, ROWS - 1)
 	for x in COLS:
 		for y in [0, ROWS - 1]:
 			var cell := Vector2i(x, y)
-			if keep_level >= 2 and cell == gate:
-				_tile(cell, GATE, tint)
-			elif keep_level >= 3:
+			if cell == gate:
+				_tile(cell, GATE, Color(1, 1, 1, 0.85))
+			elif stone:
 				_tile(cell, _stone_tile(cell), tint)
-			elif cell != gate:
+			else:
 				_tile(cell, FENCE, tint)
 	for y in range(1, ROWS - 1):
 		for x in [0, COLS - 1]:
-			_tile(Vector2i(x, y), _stone_tile(Vector2i(x, y)) if keep_level >= 3 else FENCE, tint)
-	if keep_level >= 4:
-		for corner in [Vector2i(0, 0), Vector2i(COLS - 1, 0), Vector2i(0, ROWS - 1), Vector2i(COLS - 1, ROWS - 1)]:
-			_tile(corner, TOWER)
+			_tile(Vector2i(x, y), _stone_tile(Vector2i(x, y)) if stone else FENCE, tint)
+	var towers: Array = []
+	if walls_level >= 2:
+		towers.append(Vector2i(0, 0))
+	if walls_level >= 3:
+		towers.append_array([Vector2i(COLS - 1, 0), Vector2i(0, ROWS - 1), Vector2i(COLS - 1, ROWS - 1)])
+	if walls_level >= 4:
+		towers.append_array([Vector2i(7, 0), Vector2i(0, 5), Vector2i(COLS - 1, 5)])
+	for tower in towers:
+		_tile(tower, TOWER)
 
 
 func _stone_tile(cell: Vector2i) -> Vector2i:
@@ -189,7 +204,7 @@ func _highlight(target: String, cell: Vector2i) -> void:
 		draw_rect(rect, Color(Tiles.TEXT, 0.08))
 
 
-func _label(cell: Vector2i, text: String, color: Color, extra: String = "", extra_color: Color = Color.WHITE) -> void:
+func _label(cell: Vector2i, text: String, color: Color, extra: String = "", extra_color: Color = Color.WHITE, y_shift: float = 0.0) -> void:
 	var font := get_theme_default_font()
 	var gap := "  " if extra != "" else ""
 	var main_width := font.get_string_size(text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE).x
@@ -197,7 +212,7 @@ func _label(cell: Vector2i, text: String, color: Color, extra: String = "", extr
 	var total := main_width + extra_width
 	# Kept inside the map, so labels of plots by the wall are not cut off.
 	var left := clampf(cell.x * CELL + CELL / 2.0 - total / 2.0, 6.0, COLS * CELL - total - 6.0)
-	var base_y := (cell.y + 1) * CELL + 16.0
+	var base_y := (cell.y + 1) * CELL + 16.0 + y_shift
 	draw_rect(Rect2(left - 5, base_y - 14, total + 10, 19), Color(Tiles.PANEL, 0.88))
 	draw_string(font, Vector2(left, base_y), text + gap, HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_SIZE, color)
 	if extra != "":
@@ -233,11 +248,14 @@ func _tooltip(target: String) -> String:
 		var plot := int(target.trim_prefix("plot:"))
 		if plot >= StrongholdRules.plots(state):
 			return "Locked plot. A bigger keep opens it."
-		return "Empty plot. Click to build a farm, lumber camp, quarry or infirmary."
+		return "Empty plot. Click to see what you can build here."
 	var b: Dictionary = state.buildings[target]
 	var text := "%s, level %d\n%s" % [StrongholdRules.building_name(b.kind), b.level, StrongholdRules.effect_text(b.kind, int(b.level))]
 	if not b.build.is_empty():
 		text += "\nBuilding level %d, done in %s." % [b.build.to, UiKit.duration(float(b.build.end) - state.clock)]
+	if target == "walls" and not state.raid.incoming.is_empty():
+		text += "\n%s reach the walls in %s." % [state.raid.incoming.place.name,
+			UiKit.duration(float(state.raid.incoming.arrive) - state.clock)]
 	return text
 
 

@@ -9,7 +9,7 @@ signal feed_requested
 
 const KIND_TONES := {
 	"upgrade": "good", "win": "good", "level": "good", "loss": "bad", "bad": "bad", "built": "good", "keep": "good",
-	"item": "info", "healed": "info", "scouts": "info", "info": "info",
+	"item": "info", "healed": "info", "scouts": "info", "info": "info", "raid": "bad",
 }
 const MESSAGE_SECONDS := 5.0
 
@@ -85,6 +85,9 @@ static func action_possible(action: Dictionary) -> bool:
 			return Stronghold.state.sold.any(func(e: Dictionary) -> bool: return str(e.item.id) == action.item)
 		"send_run":
 			return action.members.all(func(m: Dictionary) -> bool: return Stronghold.is_available(m.id))
+		"tribute":
+			var incoming: Dictionary = Stronghold.state.raid.incoming
+			return not incoming.is_empty() and Stronghold.state.gold >= RaidRules.tribute(incoming.place)
 	return false
 
 

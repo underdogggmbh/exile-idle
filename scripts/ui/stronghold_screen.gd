@@ -22,6 +22,9 @@ var _last_craft := ""
 var _flash_item := ""
 var _market_label: Label
 var _market_hour := -1
+var _raid_label: Label
+var _skill_fighter := ""
+var _cutting := ""
 
 
 func _ready() -> void:
@@ -82,6 +85,7 @@ func refresh() -> void:
 	UiKit.clear(_body)
 	_countdowns.clear()
 	_market_label = null
+	_raid_label = null
 	if selected != "" and not Stronghold.state.buildings.get(selected, {}).get("kind", "") == "forge":
 		_last_craft = ""
 	if selected == "":
@@ -99,6 +103,12 @@ func refresh() -> void:
 
 
 func _tick() -> void:
+	if _raid_label != null and is_instance_valid(_raid_label):
+		var incoming: Dictionary = Stronghold.state.raid.incoming
+		if incoming.is_empty():
+			refresh()
+			return
+		_raid_label.text = "here in %s" % UiKit.duration(float(incoming.arrive) - Stronghold.state.clock)
 	if _market_label != null and is_instance_valid(_market_label):
 		if floori(float(Stronghold.state.clock) / 3600.0) != _market_hour:
 			refresh()
@@ -168,6 +178,19 @@ func _overview() -> void:
 			_body.add_child(_construction(building_id))
 	var gold := UiKit.label("The keep brings %d gold per hour." % roundi(StrongholdRules.gold_per_hour(state)), UiKit.SMALL, Tiles.TEXT_DIM)
 	_body.add_child(gold)
+
+	_body.add_child(UiKit.tip(UiKit.heading("Defense"), UiKit.TIPS.raid))
+	var mood := RaidRules.mood(state)
+	var defense := HBoxContainer.new()
+	defense.add_theme_constant_override("separation", 8)
+	_body.add_child(defense)
+	if not state.raid.incoming.is_empty():
+		defense.add_child(UiKit.label("%s are on their way." % state.raid.incoming.place.name, UiKit.BODY, Tiles.BAD))
+	else:
+		defense.add_child(UiKit.label("%s. Rivals: %s." % [RaidRules.walls(state).name, str(mood[0]).to_lower()], UiKit.BODY,
+			UiKit.tone_color(mood[1])))
+	var walls := UiKit.quiet("Show the walls", func() -> void: select("walls"))
+	defense.add_child(walls)
 
 
 # --- Plots --------------------------------------------------------------------
@@ -259,6 +282,10 @@ func _building(building_id: String) -> void:
 				_market()
 			"trophy_hall":
 				_trophies()
+			"walls":
+				_walls()
+			"library":
+				_library(building_id)
 
 	if not b.build.is_empty():
 		_body.add_child(_construction(building_id))
@@ -359,6 +386,279 @@ func _patients() -> void:
 		var hint := UiKit.label("Spare flasks in the armory can be used as medicine.", UiKit.SMALL, Tiles.TEXT_DIM)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_body.add_child(hint)
+
+
+# --- Walls and raids ----------------------------------------------------------
+
+func _walls() -> void:
+	var state: Dictionary = Stronghold.state
+	var raid: Dictionary = state.raid
+	if not raid.incoming.is_empty():
+		_raid_card()
+	else:
+		_body.add_child(UiKit.tip(UiKit.heading("Rivals"), UiKit.TIPS.raid))
+		var mood := RaidRules.mood(state)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		_body.add_child(row)
+		row.add_child(UiKit.label("Anger: %s" % mood[0], UiKit.LARGE, UiKit.tone_color(mood[1])))
+		var bar := ProgressBar.new()
+		bar.custom_minimum_size = Vector2(160, 10)
+		bar.size_flags_vertical = SIZE_SHRINK_CENTER
+		bar.size_flags_horizontal = SIZE_EXPAND_FILL
+		bar.show_percentage = false
+		bar.max_value = RaidRules.THREAT_LIMIT
+		bar.value = minf(RaidRules.total_threat(state), RaidRules.THREAT_LIMIT)
+		bar.add_theme_stylebox_override("fill", UiKit.box(UiKit.tone_color(mood[1]).darkened(0.2), 3))
+		row.add_child(bar)
+		var source := RaidRules.angriest(state)
+		var text := "Nobody is angry with you yet."
+		if source != "":
+			text = "Angriest: %s." % WorldRules.LOCATIONS[source].name
+		_body.add_child(_wrapped(text + " Every place you beat gets angry, and anger cools over time. When it boils over, "
+			+ "the angriest place sends raiders.", UiKit.SMALL, Tiles.TEXT_DIM))
+		var quiet := RaidRules.quiet_reason(state)
+		if quiet != "":
+			_body.add_child(_wrapped(quiet, UiKit.SMALL, Tiles.TEXT_DIM))
+	var past := int(raid.held) + int(raid.lost)
+	if past > 0:
+		_body.add_child(UiKit.label("Raids so far: %d held, %d lost." % [raid.held, raid.lost], UiKit.SMALL, Tiles.TEXT_DIM))
+
+
+func _raid_card() -> void:
+	var state: Dictionary = Stronghold.state
+	var incoming: Dictionary = state.raid.incoming
+	var place: Dictionary = incoming.place
+	var card := UiKit.panel(Tiles.PANEL_LIGHT, 10)
+	var style := UiKit.box(Tiles.PANEL_LIGHT, 6, 10)
+	style.border_color = Tiles.BAD
+	style.border_width_left = 3
+	card.add_theme_stylebox_override("panel", style)
+	_body.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	card.add_child(column)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	column.add_child(head)
+	head.add_child(Tiles.icon_rect(StrongholdMap.WARNING, 28))
+	var title := UiKit.short_label(place.name, UiKit.LARGE, Tiles.WARN)
+	title.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(title)
+	_raid_label = UiKit.label("", UiKit.LARGE, Tiles.WARN)
+	head.add_child(_raid_label)
+	column.add_child(_wrapped(place.text, UiKit.SMALL, Tiles.TEXT_DIM))
+
+	var report := WorldRules.scout_report(place)
+	if RaidRules.has_watchtower(state):
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 10)
+		column.add_child(flow)
+		for enemy_name in report.counts:
+			flow.add_child(UiKit.label("%dx %s" % [report.counts[enemy_name], enemy_name], UiKit.BODY))
+	else:
+		var total := 0
+		for enemy_name in report.counts:
+			total += int(report.counts[enemy_name])
+		column.add_child(_wrapped("About %d raiders. Stone walls bring a watchtower that shows who they are." % total,
+			UiKit.BODY, Tiles.TEXT))
+
+	var home := Stronghold.defenders()
+	var walls_name: String = RaidRules.walls(state).name.to_lower()
+	var names := PackedStringArray()
+	for f in home:
+		names.append(f.name.split(" ")[0])
+	var who := "At home to defend: %s, behind the %s." % [", ".join(names), walls_name] if not home.is_empty() \
+		else "Nobody is home to defend. Only the %s stands in the way." % walls_name
+	column.add_child(_wrapped(who, UiKit.BODY, Tiles.TEXT if not home.is_empty() else Tiles.WARN))
+	var chance := Stronghold.hold_chance()
+	var word := ["Lost", "bad"]
+	if chance >= 0.85:
+		word = ["Safe", "good"]
+	elif chance >= 0.55:
+		word = ["Fair", "warn"]
+	elif chance >= 0.2:
+		word = ["Risky", "warn"]
+	var odds := "Looks %s" % str(word[0]).to_lower()
+	if RaidRules.has_watchtower(state):
+		odds = "%s: the walls hold in %d%% of fights" % [word[0], roundi(chance * 100.0)]
+	column.add_child(UiKit.tip(UiKit.label(odds, UiKit.LARGE, UiKit.tone_color(word[1])),
+		"With who is home right now. Warbands back before the raiders arrive help defend. Wounded fighters do not."))
+
+	var cost := RaidRules.tribute(place)
+	var pay := UiKit.button("Pay %d gold to turn them back" % cost, func() -> void: Stronghold.pay_tribute())
+	pay.icon = Tiles.texture(Tiles.COIN)
+	pay.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	pay.tooltip_text = "They leave and the anger halves. No fight, no loot, no losses."
+	if state.gold < cost:
+		pay.disabled = true
+		pay.tooltip_text = "Not enough gold: they want %d." % cost
+	column.add_child(pay)
+	var lose := "If they break in, they take a fifth of your gold and stores. Nobody dies, but defenders can be wounded."
+	column.add_child(_wrapped(lose, UiKit.SMALL, Tiles.TEXT_DIM))
+	_tick()
+
+
+# --- Library ------------------------------------------------------------------
+
+func _library(building_id: String) -> void:
+	var state: Dictionary = Stronghold.state
+	var room := SkillRules.support_slots(int(state.buildings[building_id].level))
+	if not state.fighters.has(_skill_fighter):
+		_skill_fighter = ""
+		for f in state.fighters.values():
+			if _skill_fighter == "" or (f.get("skill", {}).is_empty() and not state.fighters[_skill_fighter].get("skill", {}).is_empty()):
+				_skill_fighter = f.id
+	if _skill_fighter == "":
+		return
+	_body.add_child(UiKit.heading("Pick a fighter"))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 6)
+	_body.add_child(flow)
+	var group := ButtonGroup.new()
+	for f in state.fighters.values():
+		var skill: Dictionary = f.get("skill", {})
+		var text: String = f.name.split(" ")[0] + (" (%s %d)" % [skill.name, skill.level] if not skill.is_empty() else " (no skill)")
+		var b := UiKit.toggle(text, group, func() -> void:
+			_skill_fighter = f.id
+			_cutting = ""
+			refresh())
+		b.add_theme_font_size_override("font_size", UiKit.SMALL)
+		b.button_pressed = f.id == _skill_fighter
+		flow.add_child(b)
+
+	var f: Dictionary = state.fighters[_skill_fighter]
+	var first: String = f.name.split(" ")[0]
+	var skill: Dictionary = f.get("skill", {})
+	var stats := Stronghold.stats_of(f.id)
+	if skill.is_empty():
+		_body.add_child(_wrapped("%s has no skill yet. Teach one with a skill gem, or cut an uncut skill gem into one." % first,
+			UiKit.BODY, Tiles.TEXT_DIM))
+	else:
+		var card := UiKit.panel(Tiles.PANEL_LIGHT, 10)
+		_body.add_child(card)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 4)
+		card.add_child(column)
+		column.add_child(UiKit.label("%s, level %d" % [skill.name, skill.level], UiKit.LARGE))
+		column.add_child(UiKit.label(", ".join(PackedStringArray(skill.tags)), UiKit.SMALL, Tiles.TEXT_DIM))
+		if stats.skill_problem != "":
+			column.add_child(_wrapped("Not working: %s" % stats.skill_problem.to_lower(), UiKit.BODY, Tiles.WARN))
+		else:
+			column.add_child(_wrapped(SkillRules.describe(skill), UiKit.BODY, Tiles.GOOD))
+		column.add_child(UiKit.tip(UiKit.label("Supports (%d of %d)" % [skill.supports.size(), room], UiKit.SMALL, Tiles.TEXT_DIM),
+			UiKit.TIPS.support))
+		for i in skill.supports.size():
+			var support: Dictionary = skill.supports[i]
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 8)
+			column.add_child(row)
+			var words := UiKit.short_label("%s: %s" % [support.name, SkillRules.support_text(support)], UiKit.BODY)
+			words.size_flags_horizontal = SIZE_EXPAND_FILL
+			row.add_child(words)
+			var index: int = i
+			var remove := UiKit.quiet("Remove", func() -> void:
+				Modal.ask(self, "Remove %s?" % support.name, "The support gem is lost. Its place opens for another one.", "Remove",
+					func() -> void: Stronghold.remove_support(f.id, index)))
+			row.add_child(remove)
+		if skill.supports.is_empty():
+			column.add_child(UiKit.label("No supports yet.", UiKit.SMALL, Tiles.TEXT_DIM))
+
+	_body.add_child(UiKit.heading("Gems in the stash"))
+	var gems: Array = state.armory.values().filter(func(i: Dictionary) -> bool: return not SkillRules.gem_info(i).is_empty())
+	if gems.is_empty():
+		_body.add_child(_wrapped("No gems yet. Hover a skill gem, support gem or uncut gem in PoE2 and press %s." % ItemBridge.hotkey,
+			UiKit.BODY, Tiles.TEXT_DIM))
+		return
+	var order := {"skill": 0, "uncut_skill": 1, "uncut_spirit": 2, "support": 3, "uncut_support": 4}
+	gems.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ga := SkillRules.gem_info(a)
+		var gb := SkillRules.gem_info(b)
+		return order[ga.kind] < order[gb.kind] if ga.kind != gb.kind else int(ga.level) > int(gb.level))
+	for item in gems.slice(0, 10):
+		_body.add_child(_gem_card(item, f, room))
+	if gems.size() > 10:
+		_body.add_child(UiKit.label("and %d more." % (gems.size() - 10), UiKit.SMALL, Tiles.TEXT_DIM))
+
+
+func _gem_card(item: Dictionary, f: Dictionary, room: int) -> Control:
+	var gem := SkillRules.gem_info(item)
+	var skill: Dictionary = f.get("skill", {})
+	var first: String = f.name.split(" ")[0]
+	var weapon := Stronghold.weapon_of(f.id)
+	var card := _item_card(item)
+	var line: HBoxContainer = card.get_child(0)
+	var info: VBoxContainer = line.get_child(1)
+	var sub: Label = info.get_child(1)
+	var buttons := HFlowContainer.new()
+	buttons.add_theme_constant_override("h_separation", 6)
+	buttons.add_theme_constant_override("v_separation", 4)
+	info.add_child(buttons)
+	match gem.kind:
+		"skill":
+			sub.text = "Skill gem, level %d: %s" % [gem.level, ", ".join(PackedStringArray(gem.tags))]
+			var trial := {"name": gem.name, "tags": gem.tags, "level": gem.level, "supports": skill.get("supports", [])}
+			var problem := SkillRules.problem(trial, weapon[0], weapon[1])
+			var teach := UiKit.button("Teach %s" % first, func() -> void: _replace_skill(f, gem.name,
+				func() -> void: Stronghold.learn_skill(f.id, item.id)))
+			teach.tooltip_text = SkillRules.describe(trial) if problem == "" else "%s: %s" % [first, problem.to_lower()]
+			teach.disabled = problem != ""
+			buttons.add_child(teach)
+		"uncut_skill", "uncut_spirit":
+			sub.text = "Uncut gem, level %d" % gem.level
+			if not skill.is_empty():
+				var problem := Stronghold.level_problem(f, gem)
+				var up := UiKit.button("Level %s to %d" % [skill.name, clampi(maxi(int(skill.level) + 1, int(gem.level)), 1, SkillRules.MAX_LEVEL)],
+					func() -> void: Stronghold.level_skill(f.id, item.id))
+				up.disabled = problem != ""
+				up.tooltip_text = problem if problem != "" else "Uses the gem."
+				buttons.add_child(up)
+			var cut := UiKit.quiet("Cut into a new skill" if not skill.is_empty() else "Cut into a skill", func() -> void:
+				_cutting = "" if _cutting == item.id else item.id
+				refresh())
+			buttons.add_child(cut)
+			if _cutting == item.id:
+				var choices := SkillRules.cuttable(weapon[0], weapon[1], gem.kind)
+				if choices.is_empty():
+					buttons.add_child(UiKit.label("Nothing fits %s's weapon." % first, UiKit.SMALL, Tiles.WARN))
+				for skill_name in choices:
+					var trial := {"name": skill_name, "tags": SkillRules.SKILL_BOOK[skill_name], "level": gem.level, "supports": []}
+					var pick := UiKit.button(skill_name, func() -> void: _replace_skill(f, skill_name,
+						func() -> void: Stronghold.cut_gem(f.id, item.id, skill_name)))
+					pick.add_theme_font_size_override("font_size", UiKit.SMALL)
+					pick.tooltip_text = "Level %d. %s" % [gem.level, SkillRules.describe(trial)]
+					buttons.add_child(pick)
+		"support", "uncut_support":
+			var full: bool = skill.is_empty() or skill.supports.size() >= room
+			var why := "%s needs a skill first." % first if skill.is_empty() else "No room: the library fits %d per skill." % room
+			if gem.kind == "support":
+				var entry := {"effect": SkillRules.support_effect(gem), "tier": gem.tier}
+				sub.text = "Support gem: %s" % SkillRules.support_text(entry)
+				var add := UiKit.button("Add to %s" % skill.get("name", "a skill"), func() -> void: Stronghold.add_support(f.id, item.id))
+				add.disabled = full
+				add.tooltip_text = why if full else SkillRules.support_text(entry)
+				buttons.add_child(add)
+			else:
+				sub.text = "Uncut support gem: engrave it as"
+				for effect in SkillRules.ENGRAVE:
+					var entry := {"effect": effect, "tier": gem.tier}
+					var engrave := UiKit.button(SkillRules.SUPPORTS[effect].name, func() -> void: Stronghold.add_support(f.id, item.id, effect))
+					engrave.add_theme_font_size_override("font_size", UiKit.SMALL)
+					engrave.disabled = full
+					engrave.tooltip_text = why if full else SkillRules.support_text(entry)
+					buttons.add_child(engrave)
+	return card
+
+
+## Asks first when a fighter would lose the skill they have.
+func _replace_skill(f: Dictionary, new_name: String, then: Callable) -> void:
+	var skill: Dictionary = f.get("skill", {})
+	if skill.is_empty() or skill.name == new_name:
+		then.call()
+		return
+	Modal.ask(self, "Replace %s?" % skill.name, "%s forgets %s and learns %s. Supports stay." % [f.name.split(" ")[0], skill.name, new_name],
+		"Replace", then)
 
 
 # --- Forge --------------------------------------------------------------------

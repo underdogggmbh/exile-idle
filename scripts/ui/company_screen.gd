@@ -441,7 +441,16 @@ func _stat_sheet(stats: Dictionary) -> Control:
 
 	col.add_child(UiKit.heading("Offence"))
 	col.add_child(_stat_row("Damage per second", UiKit.short(stats.dps), Tiles.TEXT, _damage_breakdown(stats)))
-	if stats.role == "caster":
+	var f: Dictionary = Stronghold.state.fighters.get(selected, {})
+	if stats.skill_name != "":
+		var skill_tip: String = SkillRules.describe(f.get("skill", {})) if stats.skill_problem == "" else "Not working: " + stats.skill_problem.to_lower()
+		col.add_child(_stat_row("Skill", "%s %d" % [stats.skill_name, stats.skill_level],
+			Tiles.GOOD if stats.skill_problem == "" else Tiles.WARN, skill_tip + "\n" + UiKit.TIPS.skill))
+	else:
+		col.add_child(_stat_row("Skill", "none", Tiles.TEXT_DIM, "Teach a skill at the library with a PoE2 skill gem.\n" + UiKit.TIPS.skill))
+	if stats.role == "caster" and stats.skill_name != "":
+		col.add_child(_stat_row("Casts", "%.2f per second" % stats.speed))
+	elif stats.role == "caster":
 		col.add_child(_stat_row(stats.skill, "%.2f casts/s" % stats.speed))
 	else:
 		col.add_child(_stat_row("Attacks", "%.2f per second" % stats.speed))

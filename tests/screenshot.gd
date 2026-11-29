@@ -1,7 +1,8 @@
 extends SceneTree
 ## Renders the main screens and saves PNGs, walking through what a first-time player sees:
 ## a fresh start, the first items, a raid, the report, the tavern, the news and the welcome back card,
-## then the stronghold, the forge, market and trophy hall, the second region and an expedition.
+## then the stronghold, the forge, market and trophy hall, the second region and an expedition,
+## the library, a raid on its way and the report after it.
 ## Needs a display: xvfb-run godot --path . -s res://tests/screenshot.gd -- --out=/some/folder
 ## Never saves the game, so a real save file is left alone.
 
@@ -182,6 +183,29 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "Company", "fighter": _fighter("witch")})
 		430:
 			_shot("19_stash.png")
+			var s: Dictionary = _hold.state
+			s.buildings.walls.level = 2
+			_hold.build(8, "library")
+			_hold.advance(13.0 * 60.0)
+			for text in PoeItemParser.split_items(FileAccess.get_file_as_string("res://tests/fixtures/gems_guess.txt")):
+				_bridge.submit_text(text)
+			_hold.learn_skill(_fighter("witch"), _item("Unearth"))
+			_hold.add_support(_fighter("witch"), _item("Uncut Support Gem (Level 1)"), "area")
+			_main._stronghold._skill_fighter = _fighter("witch")
+			_main.go({"tab": "Stronghold", "building": "p8"})
+		450:
+			_shot("20_library.png")
+			var s: Dictionary = _hold.state
+			s.raid.last = 0.0
+			s.raid.threat = {"hideout": 150.0}
+			_hold.advance(60.0)
+			_main.go({"tab": "Stronghold", "building": "walls"})
+		470:
+			_shot("21_raid_coming.png")
+			_hold.advance(46.0 * 60.0)
+			_main.go({"tab": "War Table", "reports": true})
+		490:
+			_shot("22_raid_report.png")
 			return true
 	return false
 
