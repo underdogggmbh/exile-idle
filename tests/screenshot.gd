@@ -17,7 +17,9 @@ func _initialize() -> void:
 	_hold = root.get_node("Stronghold")
 	_bridge = root.get_node("ItemBridge")
 	_hold.set_process(false)
+	_hold._rng.seed = 5
 	_hold.state = _hold.new_state()
+	_hold.advance(1.0)
 	_main = load("res://scenes/main.tscn").instantiate()
 	root.add_child(_main)
 
@@ -36,17 +38,34 @@ func _process(_delta: float) -> bool:
 			_hold.equip(_fighter("witch"), _item("The Wicked Quill"), "weapon")
 			_hold.equip(_fighter("witch"), _item("Vengeance Charm"), "amulet")
 			_hold.equip(_fighter("witch"), _item("Greater Life Flask"), "flask1")
-			_main._company.select_fighter(poacher)
+			var farmhand: Dictionary = _hold.state.fighters[_fighter("farmhand")]
+			Progression.add_xp(farmhand, 400.0, _hold._rng)
+			_main._company.select_fighter(farmhand.id)
 		40:
 			_shot("1_company.png")
 		42:
-			_main._company.select_fighter(_fighter("farmhand"))
+			_hold.state.world.ashford.scouted = true
+			_main._top.select("War Table")
+			_main._war.selected = "ashford"
+			_main._war._chosen = {_fighter("poacher"): "back", _fighter("witch"): "back"}
+			_main._war.refresh()
 		70:
-			_shot("2_farmhand.png")
+			_shot("2_war_table.png")
 		72:
-			_main._top.select("Stronghold")
+			_hold.send_run("ashford", [{"id": _fighter("poacher"), "row": "back"}, {"id": _fighter("witch"), "row": "back"}])
+			_hold.advance(5.0 * 60.0)
+			_main._war.refresh()
 		100:
-			_shot("3_stronghold.png")
+			_shot("3_raid_under_way.png")
+		102:
+			_hold.advance(60.0 * 60.0)
+			_main._war.show_reports()
+		130:
+			_shot("4_report.png")
+		132:
+			_main._top.select("Tavern")
+		160:
+			_shot("5_tavern.png")
 			return true
 	return false
 

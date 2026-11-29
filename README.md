@@ -18,7 +18,9 @@ Built in Godot 4.7 with Kenney assets. (Working title.) See `docs/DESIGN.md` for
 3. Switch to PoE2, hover any item (inventory, stash or a ground label) and press **Ctrl+B**.
 4. The item lands in the armory. If it makes a fighter stronger, the top bar says who.
 
-No hotkey? Ctrl+C an item in PoE2 and click **Paste item from clipboard** in the game.
+No hotkey? Ctrl+C an item in PoE2 and click **Paste item** in the game.
+
+Press **F8** to cycle a test speed (x30, x300) so raids, healing and the tavern can be tried quickly.
 The helper writes a log to `%APPDATA%\Godot\app_userdata\Exile Idle\poe-hotkey.log`.
 
 ## Folder layout
@@ -42,6 +44,7 @@ Run the tests:
 godot --headless --path . -s res://tests/test_item_parser.gd
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
+godot --headless --path . -s res://tests/test_war.gd           # also prints win chances per location
 ```
 
 Render screenshots of the main screens (needs a display, e.g. `xvfb-run` on Linux):

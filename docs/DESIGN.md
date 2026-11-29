@@ -138,6 +138,11 @@ If something has to give, raids and the library go last.
 - First stronghold map and economy (Nov 29), being reworked into the design above
 - Phase 1 (Nov 29): fighters with backgrounds and traits, PoE gear slots, item mods turned into stats
   (local and global rules), attribute requirements, power score, armory with compare and equip
+- Phase 2 (Nov 29): region 1 (Borderlands, 8 places, tier 1 to 7), scouting, warbands with front and back
+  line, round-by-round fights from real stats with reports and win chance, raids in real time with offline
+  catch-up, loot and plunder recovery, XP and level ups with perks and training focus, wounds, tavern with
+  captives, beds, wages and morale, provisions. Balance check: a fresh unarmed company wins tier 1 and 2,
+  the sample items win up to tier 6; the tier 7 keep needs a full armoured warband.
 
 ## Parked ideas
 

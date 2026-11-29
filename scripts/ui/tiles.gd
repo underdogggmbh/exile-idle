@@ -42,6 +42,15 @@ const COIN := Vector2i(41, 3)
 const SWORD := Vector2i(34, 7)
 
 const ARROW_UP := Vector2i(28, 21)
+const PROVISIONS := Vector2i(33, 16)
+const TIMBER := Vector2i(6, 2)
+const STONE := Vector2i(0, 13)
+const IRON := Vector2i(43, 5)
+const BANNER := Vector2i(17, 7)
+const PERSON := Vector2i(24, 0)
+const RESOURCE_ICONS := {"gold": Vector2i(41, 3), "provisions": PROVISIONS, "timber": TIMBER, "stone": STONE, "iron": IRON, "captives": PERSON}
+const WATER_EDGE := Vector2i(8, 4)
+const ROAD := Vector2i(1, 0)
 
 ## Icons for item classes, gear slots and fighter roles.
 const CLASS_ICONS := {

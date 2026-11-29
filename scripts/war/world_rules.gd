@@ -26,7 +26,7 @@ const DEFENCE_GROWTH := 1.35
 const ACCURACY_PER_TIER := 30
 
 ## Region 1: The Borderlands. travel = minutes one way. loot = base amounts at full plunder.
-## cell = position on the war table map (16 x 13 tiles). requires = a place you must beat first.
+## cell = position on the war table map (14 x 13 tiles). requires = a place you must beat first.
 const LOCATIONS := {
 	"millbrook": {"name": "Millbrook Farm", "kind": "farm", "tier": 1, "travel": 4, "cell": Vector2i(5, 9),
 		"enemies": [["militia", 3]], "loot": {"gold": 25, "provisions": 30}, "captive": 0.3,
@@ -37,19 +37,19 @@ const LOCATIONS := {
 	"wolfwood": {"name": "Wolfwood", "kind": "forest", "tier": 2, "travel": 7, "cell": Vector2i(3, 5),
 		"enemies": [["wolf", 4]], "loot": {"provisions": 25, "timber": 25}, "captive": 0.0,
 		"text": "Good timber. Hungry wolves."},
-	"ashford": {"name": "Ashford Village", "kind": "village", "tier": 3, "travel": 9, "cell": Vector2i(10, 8),
+	"ashford": {"name": "Ashford Village", "kind": "village", "tier": 3, "travel": 9, "cell": Vector2i(9, 8),
 		"enemies": [["militia", 3], ["archer", 2], ["hedge_mage", 1]], "loot": {"gold": 80, "provisions": 30, "timber": 10}, "captive": 0.5,
 		"text": "The village hedge mage throws fire. Bring fire resistance."},
-	"hideout": {"name": "Bandit Hideout", "kind": "camp", "tier": 4, "travel": 12, "cell": Vector2i(13, 10),
+	"hideout": {"name": "Bandit Hideout", "kind": "camp", "tier": 4, "travel": 12, "cell": Vector2i(12, 10),
 		"enemies": [["bandit", 3], ["archer", 2], ["brute", 1]], "loot": {"gold": 140, "iron": 15, "provisions": 10}, "captive": 0.4,
 		"text": "Everything stolen on the toll road ends up here."},
 	"crypt": {"name": "Sunken Crypt", "kind": "ruins", "tier": 5, "travel": 15, "cell": Vector2i(6, 3),
 		"enemies": [["skeleton", 4], ["cultist", 1]], "loot": {"gold": 100, "iron": 20, "stone": 25}, "captive": 0.0,
 		"text": "Skeletons shrug off cold. A cultist deals chaos damage from the back."},
-	"stonewatch": {"name": "Stonewatch Tower", "kind": "tower", "tier": 6, "travel": 18, "cell": Vector2i(11, 4),
+	"stonewatch": {"name": "Stonewatch Tower", "kind": "tower", "tier": 6, "travel": 18, "cell": Vector2i(10, 4),
 		"enemies": [["knight", 2], ["archer", 2], ["storm_caller", 1]], "loot": {"gold": 160, "stone": 40, "timber": 20}, "captive": 0.3,
 		"text": "Heavily armoured knights. Elemental damage gets through armour."},
-	"redcliff": {"name": "Redcliff Keep", "kind": "castle", "tier": 7, "travel": 25, "cell": Vector2i(14, 2), "requires": "stonewatch",
+	"redcliff": {"name": "Redcliff Keep", "kind": "castle", "tier": 7, "travel": 25, "cell": Vector2i(12, 1), "requires": "stonewatch",
 		"enemies": [["knight", 2], ["brute", 2], ["hedge_mage", 1], ["frost_witch", 1], ["warlord", 1]],
 		"loot": {"gold": 400, "iron": 40, "stone": 40, "provisions": 40}, "captive": 0.6,
 		"text": "The rival lord of the Borderlands. Take it to open the road east."},
@@ -58,7 +58,7 @@ const HOME_CELL := Vector2i(2, 10)
 
 ## Tiles for location markers on the war table map.
 const KIND_ICONS := {
-	"farm": Vector2i(1, 20), "caravan": Vector2i(14, 13), "forest": Vector2i(2, 1), "village": Vector2i(0, 19),
+	"farm": Vector2i(1, 20), "caravan": Vector2i(8, 6), "forest": Vector2i(2, 1), "village": Vector2i(0, 19),
 	"camp": Vector2i(7, 20), "ruins": Vector2i(1, 14), "tower": Vector2i(2, 19), "castle": Vector2i(5, 19),
 }
 

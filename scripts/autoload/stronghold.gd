@@ -114,9 +114,13 @@ func buy_provisions(amount: int) -> Dictionary:
 
 
 func mark_reports_read() -> void:
+	var any := false
 	for report in state.reports:
-		report.read = true
-	changed.emit()
+		if not report.read:
+			report.read = true
+			any = true
+	if any:
+		changed.emit()
 
 
 ## The only place where the game state changes. Returns what happened, or {"ok": false}.

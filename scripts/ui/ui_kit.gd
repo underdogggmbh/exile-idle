@@ -59,6 +59,16 @@ static func short(value: float, decimals: int = 0) -> String:
 	return whole + out
 
 
+## 45 -> "45s", 754 -> "12m", 3900 -> "1h 05m"
+static func duration(seconds: float) -> String:
+	var s := maxi(0, int(ceil(seconds)))
+	if s < 60:
+		return "%ds" % s
+	if s < 3600:
+		return "%dm" % ceili(s / 60.0)
+	return "%dh %02dm" % [s / 3600, (s % 3600) / 60]
+
+
 static func percent_change(before: float, after: float) -> String:
 	if before <= 0.0:
 		return "new"

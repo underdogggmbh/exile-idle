@@ -14,6 +14,11 @@ The full design and build order are in `docs/DESIGN.md`. Read it before working 
 - `scripts/company/`: fighters (`company_rules.gd`) and their derived combat stats (`fighter_stats.gd`).
 - `scripts/autoload/stronghold.gd`: the whole game state and save file. **Every change goes through
   `Stronghold.apply(action)`** so the LAN host can own the state later. Never mutate `Stronghold.state` from UI code.
+- `scripts/company/progression.gd`: XP, levels, perks, training focus, wounds.
+- `scripts/war/`: `world_rules.gd` (enemies, locations, loot, travel), `combat.gd` (round-by-round fight and report).
+- Time: `Stronghold.state.clock` is game seconds. `Stronghold.advance(seconds)` runs income, wages, drilling,
+  healing, raids, scouting, tavern and plunder recovery; `catch_up()` replays time the game was closed.
+  Tests drive time with `advance()`; F8 in the game speeds it up.
 - `scripts/stronghold/stronghold_rules.gd`: stronghold numbers (being reworked in phase 3).
 - `scripts/ui/`: screens built in code (no big .tscn files). `UiKit` and `Tiles` hold shared helpers, colors and
   1-Bit Pack tile coordinates.
@@ -27,6 +32,7 @@ godot --headless --path . --import                                  # after new 
 godot --headless --path . -s res://tests/test_item_parser.gd        # exit code = failed checks
 godot --headless --path . -s res://tests/test_fighters.gd
 godot --headless --path . -s res://tests/test_stronghold.gd
+godot --headless --path . -s res://tests/test_war.gd              # prints win chance per location: check balance here
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --rendering-driver opengl3 --resolution 1280x720 \
   -s res://tests/screenshot.gd -- --out=/tmp/shots                  # look at the PNGs after UI changes
 cd tools/poe-hotkey && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-H windowsgui -s -w" -o ../../bin/poe-hotkey.exe .
