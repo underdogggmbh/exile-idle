@@ -7,7 +7,7 @@ extends "res://tests/test_base.gd"
 const HOURS := 30
 const STEP := 60.0
 const CHECK_IN_EVERY := 10 ## steps
-const BUILD_ORDER := ["lumber_camp", "quarry", "farm", "infirmary", "lumber_camp", "quarry", "farm", "quarry", "lumber_camp", "farm"]
+const BUILD_ORDER := ["lumber_camp", "quarry", "farm", "infirmary", "forge", "lumber_camp", "quarry", "market", "farm", "trophy_hall", "quarry", "lumber_camp", "farm"]
 
 var hold: Node
 var milestones := {}
