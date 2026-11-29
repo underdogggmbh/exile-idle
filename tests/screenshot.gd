@@ -183,8 +183,12 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "War Table", "location": "cinder_mill"})
 		390:
 			_shot("17_ember_marches.png")
+			_main._war._map.show_region("peaks")
+			_main._war.refresh()
+		400:
+			_shot("17b_locked_region.png")
 			_main.go({"tab": "War Table", "expeditions": true})
-		410:
+		415:
 			_shot("18_expedition.png")
 			_main._company._filter = "Stash"
 			_main._company._filter_buttons["Stash"].button_pressed = true
@@ -219,6 +223,9 @@ func _process(_delta: float) -> bool:
 			_main.go({"tab": "War Table", "reports": true})
 		490:
 			_shot("22_raid_report.png")
+			_main.go({"tab": "Stronghold", "building": "walls"})
+		510:
+			_shot("23_last_attack.png")
 			_report_layout()
 			return true
 	return false

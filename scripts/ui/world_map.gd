@@ -19,11 +19,17 @@ const ROAD_COLOR := Color8(120, 82, 70)
 ## Trees and grass stay in the background, so the places you can click stand out.
 const DECOR_TINT := Color(0.55, 0.55, 0.6, 0.7)
 ## Each region looks different: green fields, burnt land, cold mountains.
+## ground: the land's color; glyph: the region's icon on its tab.
 const REGION_LOOK := {
-	"borderlands": {"tint": Color(0.55, 0.55, 0.6, 0.7), "trees": [], "forest": "wolfwood"},
-	"marches": {"tint": Color(0.85, 0.5, 0.35, 0.6), "trees": [Vector2i(6, 2), Vector2i(5, 2)], "forest": "smokewood"},
-	"peaks": {"tint": Color(0.7, 0.8, 0.95, 0.65), "trees": [Vector2i(1, 1), Vector2i(5, 2), Vector2i(0, 1)], "forest": "ice_caves"},
+	"borderlands": {"tint": Color(0.55, 0.55, 0.6, 0.7), "trees": [], "forest": "wolfwood", "ground": Color8(66, 52, 56),
+		"glyph": Vector2i(4, 1)},
+	"marches": {"tint": Color(0.85, 0.5, 0.35, 0.6), "trees": [Vector2i(6, 2), Vector2i(5, 2)], "forest": "smokewood",
+		"ground": Color8(78, 44, 46), "glyph": Vector2i(6, 2)},
+	"peaks": {"tint": Color(0.7, 0.8, 0.95, 0.65), "trees": [Vector2i(1, 1), Vector2i(5, 2), Vector2i(0, 1)], "forest": "ice_caves",
+		"ground": Color8(56, 52, 72), "glyph": Vector2i(1, 1)},
 }
+## The gate drawn over a closed region.
+const GATE := Vector2i(3, 3)
 const HOME_WORDS := {"borderlands": "Home", "marches": "Road from Redcliff", "peaks": "Road from Blackfort"}
 const LABEL_SIZE := 15
 
@@ -71,7 +77,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	_since_redraw = 0.0
-	draw_rect(Rect2(Vector2.ZERO, size), Tiles.BACKGROUND)
+	draw_rect(Rect2(Vector2.ZERO, size), REGION_LOOK[region].ground)
 	var full := Vector2(COLS, ROWS) * CELL
 	_scale = minf(size.x / full.x, size.y / full.y)
 	_offset = ((size - full * _scale) / 2.0).floor()
@@ -124,6 +130,32 @@ func _draw() -> void:
 	for run in Stronghold.state.runs.values():
 		if WorldRules.LOCATIONS.has(run.location) and WorldRules.region_of(run.location) == region:
 			_draw_warband(run, home)
+	if not Stronghold.region_open(region):
+		_draw_fog()
+
+
+## A closed region: fog over the land, and a gate in the middle with what opens it: the castle before it (your
+## flag once taken, a padlock before) and the war table with the level it needs (pips).
+func _draw_fog() -> void:
+	var full := Vector2(COLS, ROWS) * CELL
+	draw_rect(Rect2(Vector2.ZERO, full), Color(REGION_LOOK[region].ground.darkened(0.3), 0.8))
+	var r: Dictionary = WorldRules.REGIONS[region]
+	var center := full / 2.0
+	draw_texture_rect_region(Tiles.SHEET, Rect2(center - Vector2(CELL, CELL * 1.6), Vector2(CELL, CELL) * 2.0), Tiles.region(GATE),
+		Tiles.TEXT)
+	Glyph.draw_tile(self, Tiles.LOCKED, Rect2(center + Vector2(-CELL * 0.3, -CELL * 0.75), Vector2(CELL, CELL) * 0.6))
+	var y := center.y + CELL * 0.7
+	var x := center.x - CELL * 2.1
+	if r.requires != "":
+		var taken := int(Stronghold.state.world[r.requires].beaten) > 0
+		Glyph.draw_tile(self, WorldRules.KIND_ICONS.castle, Rect2(Vector2(x, y), Vector2(CELL, CELL)), Color.WHITE if not taken else Tiles.GOLD)
+		Glyph.draw_tile(self, Tiles.WON if taken else Tiles.LOCKED, Rect2(Vector2(x + CELL * 0.7, y + CELL * 0.55), Vector2(CELL, CELL) * 0.5))
+	var x2 := center.x + CELL * 0.6
+	var level := StrongholdRules.level(Stronghold.state, "war_table")
+	var need := int(r.war_table)
+	Glyph.draw_tile(self, Tiles.WAR_TABLE, Rect2(Vector2(x2, y), Vector2(CELL, CELL)), Tiles.GOLD if level >= need else Color.WHITE)
+	Glyph.draw_pips(self, Rect2(Vector2(x2 + CELL * 1.1, y + CELL * 0.3), Vector2(CELL * 1.6, CELL * 0.4)), mini(level, need), need,
+		Tiles.GOLD, -1, CELL * 0.22)
 
 
 ## A warband on the road: one small figure per fighter (up to three, then "+n"), facing where they walk.

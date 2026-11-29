@@ -42,6 +42,8 @@ static func simulate(warband: Array, enemies: Array, rng: RandomNumberGenerator,
 		side_b.append(copy)
 
 	var rounds := 0
+	# The walls' life after each round (0..1), so a defense report can show the gate falling.
+	var wall_track: Array = []
 	while rounds < max_rounds and _alive(side_a) and _alive(side_b):
 		rounds += 1
 		for f in side_a:
@@ -55,13 +57,19 @@ static func simulate(warband: Array, enemies: Array, rng: RandomNumberGenerator,
 				f.life = minf(f.max_life, f.life + f.stats.life_regen)
 				if f.life < f.max_life * FLASK_THRESHOLD and not f.flasks.is_empty():
 					f.life = minf(f.max_life, f.life + f.flasks.pop_front())
+		for u in side_a:
+			if u.kind == "wall":
+				wall_track.append(snappedf(maxf(u.life, 0.0) / maxf(u.max_life, 1.0), 0.01))
 
 	var outcome := "retreat"
 	if not _alive(side_b):
 		outcome = "victory"
 	elif not _alive(side_a):
 		outcome = "defeat"
-	return _report(outcome, rounds, side_a, side_b)
+	var report := _report(outcome, rounds, side_a, side_b)
+	if not report.walls.is_empty():
+		report.walls.track = wall_track
+	return report
 
 
 ## Fraction of fights this warband wins, from several simulated fights.

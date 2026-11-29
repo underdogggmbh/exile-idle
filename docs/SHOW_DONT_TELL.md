@@ -60,6 +60,15 @@ visual language and one plan. All waves are being built before LAN co-op (cutoff
   skill does not work. The fighter picker shows faces, the skill as a small gem (an open socket when none)
   and a green dot when a stash gem would help. Gems were already drawn by kind and color since wave 1 (D6).
   Words at rest in the library: 96 to 63.
+- **Wave 5c done:** K7, K8, W6, D8. The warband list is a formation board: home row (greyed with an hourglass
+  or a broken heart), your back and front rows facing the enemy's front and back; click a face to send or keep
+  home, the small arrow switches rows; before scouting the enemy side is three "?" figures and Scout. Waystones
+  are cards (tier, rarity frame, up to four mod glyphs) with a versus strip and a loot row. Regions have their
+  ground color and tab glyph; a closed region is fogged with a gate and the castle and war table it needs.
+  `Combat.simulate` keeps the walls' life per round (`walls.track`), defense reports store `wall_track`,
+  `rounds` and each defender's `down_round`, and the walls panel shows the last attack as a strip with
+  broken hearts (`Stronghold.last_defense()`); for an hour the road shows bones and a sack, or rubble and a
+  dark gate. Words at rest: expedition 95 to 47, war table 57 to 53.
 
 Mockups (made by the reviewers in Godot or with the real tiles) are in `docs/show_dont_tell/`. They are
 sketches, not final art.

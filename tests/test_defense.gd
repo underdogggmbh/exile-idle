@@ -99,6 +99,8 @@ func _raid_flow() -> void:
 	check("the raid is over", s.raid.incoming.is_empty(), true)
 	check("a report is written", s.reports[0].kind, "defense")
 	check("the walls held", s.reports[0].outcome, "victory")
+	check("the report keeps the gate's life per round", s.reports[0].get("wall_track", []).size(), int(s.reports[0].get("rounds", -1)))
+	check("the walls card finds the attack", hold.last_defense().get("kind", ""), "defense")
 	check("held raids leave loot", s.gold > gold_before, true)
 	check("counted as held", int(s.raid.held), 1)
 	check("anger is gone after a raid", RaidRules.total_threat(s), 0.0)

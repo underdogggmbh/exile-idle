@@ -6,6 +6,11 @@ extends HBoxContainer
 const MAX_WARBAND := 6
 const OUTCOME_COLORS := {"victory": Tiles.GOOD, "retreat": Tiles.WARN, "defeat": Tiles.BAD}
 const OUTCOME_WORDS := {"victory": "Victory", "retreat": "Pulled back", "defeat": "Defeat"}
+## A waystone's effects as icons (elements use their own icons).
+const EFFECT_ICONS := {
+	"pack": Vector2i(44, 16), "life": Vector2i(39, 10), "damage": Vector2i(34, 7), "armour": Vector2i(38, 4),
+	"evasion": Vector2i(29, 11), "rarity": Vector2i(45, 4), "curse_damage": Vector2i(34, 7),
+}
 
 var selected := "millbrook"
 var _view := "place"
@@ -163,7 +168,8 @@ func refresh() -> void:
 		b.text = WorldRules.REGIONS[region].name
 		# A padlock while it is closed, your flag once its castle is taken.
 		var castle: String = WorldRules.CASTLES[WorldRules.REGION_ORDER.find(region)]
-		b.icon = Tiles.texture(Tiles.LOCKED) if not open else (Tiles.texture(Tiles.WON) if int(Stronghold.state.world[castle].beaten) > 0 else null)
+		var glyph: Vector2i = WorldMap.REGION_LOOK[region].glyph
+		b.icon = Tiles.texture(Tiles.LOCKED) if not open else Tiles.texture(Tiles.WON if int(Stronghold.state.world[castle].beaten) > 0 else glyph)
 		b.add_theme_constant_override("icon_max_width", 16)
 		b.tooltip_text = WorldRules.REGIONS[region].text + ("" if open else "\nLocked: " + Stronghold.region_locked_reason(region))
 	UiKit.clear(_body)
@@ -245,44 +251,20 @@ func _build_place() -> void:
 	if loc.captive > 0.0:
 		loot_row.add_child(UiKit.icon(Tiles.PERSON, 18, "A win can bring back a captive.", Tiles.TEXT_DIM))
 
-	if place.scouted:
-		_build_enemy_info(selected)
-	else:
-		# Not scouted: three grey figures with a "?", and the Scout button with its price and time.
-		var scout_row := HBoxContainer.new()
-		scout_row.add_theme_constant_override("separation", 4)
-		_body.add_child(scout_row)
-		for i in 3:
-			var who := UiKit.icon(Tiles.PERSON, 30, "", Color(0.6, 0.55, 0.58))
-			scout_row.add_child(who)
-		scout_row.add_child(UiKit.icon(Tiles.UNKNOWN, 20, "", Tiles.TEXT_DIM))
-		UiKit.tip(scout_row, "Not scouted. Scouts show the enemies, their damage types and your exact win chance.")
-		var gap := Control.new()
-		gap.size_flags_horizontal = SIZE_EXPAND_FILL
-		scout_row.add_child(gap)
-		if place.scouting_until > 0.0:
-			_scout_label = UiKit.label("", UiKit.BODY, Tiles.GOLD)
-			scout_row.add_child(UiKit.icon(Tiles.TIME, 18, "", Tiles.GOLD))
-			scout_row.add_child(_scout_label)
-			_tick()
-		else:
-			var scout := UiKit.rich_button([Vector2i(37, 11), "Scout", Tiles.COIN, str(Stronghold.scout_cost(selected)), Tiles.TIME,
-				"%dm" % WorldRules.scout_minutes(selected)], func() -> void: Stronghold.scout(selected))
-			scout.tooltip_text = "Send scouts: %d gold, back in %d minutes. They show the enemies and your exact win chance." % [
-				Stronghold.scout_cost(selected), WorldRules.scout_minutes(selected)]
-			scout.size_flags_vertical = SIZE_SHRINK_CENTER
-			scout_row.add_child(scout)
-
 	_build_warband(selected, place.scouted, "Send %%s to %s" % loc.name, func(members: Array) -> bool:
 		return Stronghold.send_run(selected, members).get("ok", false))
+	if place.scouted:
+		_build_enemy_info(selected, false)
 
 
-func _build_enemy_info(location: Variant) -> void:
+## What scouts learned: the enemies (unless the board shows them), what they deal by damage type, and their
+## armour, evasion and life.
+func _build_enemy_info(location: Variant, with_enemies: bool = true) -> void:
 	var report := WorldRules.scout_report(location)
 	var chips := HFlowContainer.new()
 	chips.add_theme_constant_override("h_separation", 12)
 	_body.add_child(chips)
-	for enemy_name in report.counts:
+	for enemy_name in (report.counts if with_enemies else {}):
 		var chip := HBoxContainer.new()
 		chip.add_theme_constant_override("separation", 2)
 		var icon: Vector2i = Tiles.UNKNOWN
@@ -318,7 +300,6 @@ func _build_enemy_info(location: Variant) -> void:
 ## The warband picker, the odds, and the send button. send_text has a %s for "3 fighters".
 ## send_call takes the members and returns true when they left.
 func _build_warband(location: Variant, scouted: bool, send_text: String, send_call: Callable) -> void:
-	_body.add_child(UiKit.heading("Warband (up to %d)" % MAX_WARBAND))
 	for fighter_id in _chosen.keys():
 		if not Stronghold.is_available(fighter_id):
 			_chosen.erase(fighter_id)
@@ -330,14 +311,14 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 		ready.sort_custom(func(a: String, b: String) -> bool: return Stronghold.stats_of(a).power > Stronghold.stats_of(b).power)
 		for fighter_id in ready.slice(0, MAX_WARBAND):
 			_chosen[fighter_id] = "back" if Stronghold.stats_of(fighter_id).role != "melee" else "front"
-	for f in Stronghold.state.fighters.values():
-		_body.add_child(_warband_row(f))
+	_body.add_child(_board(location, scouted))
 
 	var members := _members()
 	if members.is_empty():
-		var hint := "Tick the fighters to send." if not Stronghold.ready_fighters().is_empty() \
-			else "Nobody is ready. Fighters come back from raids and heal over time."
-		_body.add_child(UiKit.label(hint, UiKit.BODY, Tiles.TEXT_DIM))
+		var hint := "Click a face to send them" if not Stronghold.ready_fighters().is_empty() \
+			else "Nobody is ready"
+		_footer.add_child(UiKit.tip(UiKit.label(hint, UiKit.BODY, Tiles.TEXT_DIM),
+			"Fighters come back from raids and heal over time." if Stronghold.ready_fighters().is_empty() else UiKit.TIPS.front))
 		return
 	var band := Stronghold.warband(members, location)
 	var move := 0.0
@@ -425,49 +406,183 @@ func _build_warband(location: Variant, scouted: bool, send_text: String, send_ca
 	_footer.add_child(send)
 
 
-func _warband_row(f: Dictionary) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var available := Stronghold.is_available(f.id)
-	var stats := Stronghold.stats_of(f.id)
-	var check := CheckBox.new()
-	check.focus_mode = FOCUS_NONE
-	check.disabled = not available
-	check.button_pressed = _chosen.has(f.id)
-	check.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	check.toggled.connect(func(on: bool) -> void:
-		_manual = true
-		if on and _chosen.size() < MAX_WARBAND:
-			_chosen[f.id] = "back" if stats.role != "melee" else "front"
-		else:
-			_chosen.erase(f.id)
-		refresh())
-	row.add_child(check)
-	row.add_child(UiKit.portrait(f, 30, false, CompanyScreen.status_text(f)))
-	row.add_child(UiKit.icon(Tiles.ROLE_ICONS[stats.role], 18, "", Color(1, 1, 1, 0.8)))
-	var name_label := UiKit.short_label(f.name.split(" ")[0], UiKit.BODY, Tiles.TEXT if available else Tiles.TEXT_DIM)
-	row.add_child(name_label)
-	if not available:
-		var away: bool = f.status == "run"
-		var seconds: float = float(Stronghold.state.runs.get(f.run, {}).get("end", 0.0)) - Stronghold.state.clock if away else Stronghold.heal_seconds(f)
-		if seconds > 0.0:
-			row.add_child(UiKit.icon_text(Tiles.TIME, UiKit.duration(seconds), Tiles.GOLD if away else Tiles.BAD, 14, UiKit.SMALL,
-				CompanyScreen.status_text(f), Tiles.GOLD if away else Tiles.BAD))
-		return row
-	row.add_child(UiKit.power(stats.power, UiKit.SMALL))
-	if _chosen.has(f.id):
-		var group := ButtonGroup.new()
-		for line in ["front", "back"]:
-			var b := UiKit.toggle(line.capitalize(), group, func() -> void:
+## The formation board: who stays home (greyed with an hourglass or a broken heart when they cannot go), then
+## your back and front rows facing the enemy's front and back rows. Click a face to send them or keep them home;
+## the small arrow under a face moves them to the other row. Before scouting the enemy side is three "?"
+## figures and the Scout button.
+func _board(location: Variant, scouted: bool) -> Control:
+	var state: Dictionary = Stronghold.state
+	var panel := UiKit.panel(Color(Tiles.PANEL_LIGHT, 0.45), 8)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	panel.add_child(column)
+	var home := HFlowContainer.new()
+	home.add_theme_constant_override("h_separation", 4)
+	home.add_theme_constant_override("v_separation", 4)
+	column.add_child(home)
+	home.add_child(UiKit.icon(StrongholdRules.icon("keep", StrongholdRules.keep_level(state)), 22,
+		"At home. Click a face to send them: up to %d go together." % MAX_WARBAND))
+	for f in state.fighters.values():
+		if not _chosen.has(f.id):
+			home.add_child(_token(f, ""))
+
+	var field := HBoxContainer.new()
+	field.add_theme_constant_override("separation", 4)
+	column.add_child(field)
+	field.add_child(_lane("back", Tiles.GOLD))
+	field.add_child(_lane("front", Tiles.GOLD))
+	var versus := UiKit.label("vs", UiKit.BODY, Tiles.TEXT_DIM)
+	versus.size_flags_vertical = SIZE_SHRINK_CENTER
+	field.add_child(versus)
+	var enemy_front := _enemy_lane(location, "front", scouted)
+	var enemy_back := _enemy_lane(location, "back", scouted)
+	field.add_child(enemy_front)
+	field.add_child(enemy_back)
+	if not scouted and location is String:
+		_scout_into(enemy_back.get_child(0).get_child(1) as Container, location)
+	return panel
+
+
+## One of your rows on the board: its name (front or back) and the faces in it, each with the arrow to the other row.
+func _lane(line: String, color: Color) -> Control:
+	var lane := PanelContainer.new()
+	lane.size_flags_horizontal = SIZE_EXPAND_FILL
+	var style := UiKit.box(Color(color, 0.06), 6, 4)
+	style.border_color = Color(color, 0.25)
+	style.border_width_top = 2
+	lane.add_theme_stylebox_override("panel", style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	lane.add_child(col)
+	var title := UiKit.label(line, UiKit.SMALL, Tiles.TEXT_DIM)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UiKit.tip(title, UiKit.TIPS[line])
+	col.add_child(title)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 2)
+	flow.add_theme_constant_override("v_separation", 2)
+	flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	col.add_child(flow)
+	for fighter_id in _chosen:
+		if _chosen[fighter_id] == line:
+			var f: Dictionary = Stronghold.state.fighters[fighter_id]
+			var stack := VBoxContainer.new()
+			stack.add_theme_constant_override("separation", 0)
+			stack.add_child(_token(f, line))
+			var other := "front" if line == "back" else "back"
+			var move := UiKit.quiet(">" if line == "back" else "<", func() -> void:
 				_manual = true
-				_chosen[f.id] = line
+				_chosen[fighter_id] = other
 				refresh())
-			b.button_pressed = _chosen[f.id] == line
-			b.tooltip_text = UiKit.TIPS[line]
-			b.add_theme_font_size_override("font_size", UiKit.SMALL)
-			b.custom_minimum_size = Vector2(58, 0)
-			row.add_child(b)
-	return row
+			move.add_theme_font_size_override("font_size", UiKit.SMALL)
+			move.tooltip_text = "Move %s to the %s row." % [f.name.split(" ")[0], other]
+			move.size_flags_horizontal = SIZE_SHRINK_CENTER
+			stack.add_child(move)
+			flow.add_child(stack)
+	return lane
+
+
+## A fighter's face and power. At home: click to send (grey with an hourglass or broken heart when they cannot
+## go). On the board: click to keep them home.
+func _token(f: Dictionary, line: String) -> Control:
+	var stats := Stronghold.stats_of(f.id)
+	var available := Stronghold.is_available(f.id)
+	var face := VBoxContainer.new()
+	face.add_theme_constant_override("separation", 0)
+	face.add_child(UiKit.portrait(f, 30))
+	var below := HBoxContainer.new()
+	below.add_theme_constant_override("separation", 2)
+	below.alignment = BoxContainer.ALIGNMENT_CENTER
+	face.add_child(below)
+	if available or line != "":
+		var power := UiKit.label(UiKit.short(stats.power), UiKit.SMALL, Tiles.GOLD)
+		power.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		below.add_child(power)
+	else:
+		var away: bool = f.status == "run"
+		var seconds: float = float(Stronghold.state.runs.get(f.run, {}).get("end", 0.0)) - Stronghold.state.clock if away \
+			else Stronghold.heal_seconds(f)
+		below.add_child(UiKit.icon(Tiles.TIME if away else Tiles.WOUNDED, 12, "", Tiles.GOLD if away else Tiles.BAD))
+		if seconds > 0.0:
+			below.add_child(UiKit.label(UiKit.duration(seconds), UiKit.SMALL, Tiles.TEXT_DIM))
+	var token := UiKit.rich_button([face], func() -> void:
+		_manual = true
+		if line != "":
+			_chosen.erase(f.id)
+		elif _chosen.size() < MAX_WARBAND:
+			_chosen[f.id] = "back" if stats.role != "melee" else "front"
+		refresh(), "QuietButton")
+	var first: String = f.name.split(" ")[0]
+	if line != "":
+		token.tooltip_text = "%s, power %s, in the %s row. Click to keep them home." % [first, UiKit.short(stats.power), line]
+	elif not available:
+		token.disabled = true
+		token.tooltip_text = CompanyScreen.status_text(f)
+	elif _chosen.size() >= MAX_WARBAND:
+		token.disabled = true
+		token.tooltip_text = "%d is the most per warband." % MAX_WARBAND
+	else:
+		token.tooltip_text = "%s, power %s. Click to send them." % [first, UiKit.short(stats.power)]
+	return token
+
+
+## The enemy's row on the board: their icons with counts once scouted, three grey "?" figures before.
+func _enemy_lane(location: Variant, line: String, scouted: bool) -> Control:
+	var lane := PanelContainer.new()
+	lane.size_flags_horizontal = SIZE_EXPAND_FILL
+	var style := UiKit.box(Color(Tiles.BAD, 0.06), 6, 4)
+	style.border_color = Color(Tiles.BAD, 0.3)
+	style.border_width_top = 2
+	lane.add_theme_stylebox_override("panel", style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	lane.add_child(col)
+	var title := UiKit.label(line, UiKit.SMALL, Tiles.TEXT_DIM)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(title)
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 6)
+	flow.add_theme_constant_override("v_separation", 2)
+	flow.alignment = FlowContainer.ALIGNMENT_CENTER
+	col.add_child(flow)
+	if not scouted:
+		if line == "front":
+			for i in 3:
+				flow.add_child(UiKit.icon(Tiles.PERSON, 26, "", Color(0.6, 0.55, 0.58)))
+			flow.add_child(UiKit.icon(Tiles.UNKNOWN, 16, "", Tiles.TEXT_DIM))
+			UiKit.tip(lane, "Not scouted. Scouts show the enemies, their damage types and your exact win chance.")
+		return lane
+	for entry in WorldRules.place(location).get("enemies", []):
+		var e: Dictionary = WorldRules.ENEMIES.get(entry[0], {})
+		if e.get("row", "front") != line:
+			continue
+		var chip := VBoxContainer.new()
+		chip.add_theme_constant_override("separation", 0)
+		var icon := UiKit.icon(e.get("icon", Tiles.UNKNOWN), 26, "", Tiles.BAD.lightened(0.2))
+		icon.size_flags_horizontal = SIZE_SHRINK_CENTER
+		chip.add_child(icon)
+		var count := UiKit.label("x%d" % int(entry[1]), UiKit.SMALL, Tiles.TEXT)
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		chip.add_child(count)
+		UiKit.tip(chip, "%dx %s" % [int(entry[1]), e.get("name", entry[0])])
+		flow.add_child(chip)
+	return lane
+
+
+## Scout, or the scouts' hourglass, in the enemy's back row while the place is not scouted.
+func _scout_into(flow: Container, location_id: String) -> void:
+	var place: Dictionary = Stronghold.state.world[location_id]
+	if float(place.scouting_until) > 0.0:
+		flow.add_child(UiKit.icon(Tiles.TIME, 18, "", Tiles.GOLD))
+		_scout_label = UiKit.label("", UiKit.BODY, Tiles.GOLD)
+		flow.add_child(_scout_label)
+		_tick()
+		return
+	var scout := UiKit.rich_button([Vector2i(37, 11), Tiles.COIN, str(Stronghold.scout_cost(location_id))],
+		func() -> void: Stronghold.scout(location_id))
+	scout.tooltip_text = "Send scouts: %d gold, back in %d minutes. They show the enemies and your exact win chance." % [
+		Stronghold.scout_cost(location_id), WorldRules.scout_minutes(location_id)]
+	flow.add_child(scout)
 
 
 func _members() -> Array:
@@ -483,33 +598,66 @@ func _members() -> Array:
 func _build_region() -> void:
 	var region := _map.region
 	var r: Dictionary = WorldRules.REGIONS[region]
-	_body.add_child(UiKit.label(r.name, UiKit.TITLE))
-	var text := UiKit.label(r.text, UiKit.BODY)
-	text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body.add_child(text)
+	var title := HBoxContainer.new()
+	title.add_theme_constant_override("separation", 10)
+	_body.add_child(title)
+	title.add_child(UiKit.icon(WorldMap.REGION_LOOK[region].glyph if Stronghold.region_open(region) else Tiles.LOCKED, 32))
+	var name_label := UiKit.label(r.name, UiKit.TITLE)
+	UiKit.tip(name_label, r.text)
+	title.add_child(name_label)
 	if not Stronghold.region_open(region):
-		var why := UiKit.label(Stronghold.region_locked_reason(region), UiKit.BODY, Tiles.WARN)
-		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_body.add_child(why)
+		# What opens it, as icons: the castle before it, then the war table level.
+		var needs := HBoxContainer.new()
+		needs.add_theme_constant_override("separation", 16)
+		_body.add_child(needs)
+		if r.requires != "":
+			var taken := int(Stronghold.state.world[r.requires].beaten) > 0
+			var castle := HBoxContainer.new()
+			castle.add_theme_constant_override("separation", 4)
+			castle.add_child(UiKit.icon(WorldRules.KIND_ICONS.castle, 28))
+			castle.add_child(UiKit.icon(Tiles.WON if taken else Tiles.LOCKED, 18))
+			castle.add_child(UiKit.label(WorldRules.LOCATIONS[r.requires].name, UiKit.BODY, Tiles.TEXT if taken else Tiles.WARN))
+			UiKit.tip(castle, "Taken." if taken else "Take %s first." % WorldRules.LOCATIONS[r.requires].name)
+			needs.add_child(castle)
+		var level := StrongholdRules.level(Stronghold.state, "war_table")
+		var table := HBoxContainer.new()
+		table.add_theme_constant_override("separation", 4)
+		table.add_child(UiKit.icon(Tiles.WAR_TABLE, 28))
+		var pips := UiKit.pips(mini(level, int(r.war_table)), int(r.war_table), Tiles.GOLD if level >= int(r.war_table) else Tiles.WARN, -1, 10.0)
+		pips.size_flags_vertical = SIZE_SHRINK_CENTER
+		table.add_child(pips)
+		UiKit.tip(table, "The war table at level %d (now %d)." % [r.war_table, level])
+		needs.add_child(table)
+		UiKit.tip(needs, Stronghold.region_locked_reason(region))
 		return
-	_body.add_child(UiKit.label("Pick a place on the map.", UiKit.BODY, Tiles.GOLD))
+	_body.add_child(UiKit.icon_text(Tiles.BEACON_ARROW, "Pick a place on the map", Tiles.GOLD, 18, UiKit.BODY, "", Tiles.GOLD))
 
 
 func _waystones() -> Array:
 	return Stronghold.state.armory.values().filter(func(i: Dictionary) -> bool: return WorldRules.is_waystone(i))
 
 
+## Expeditions: the waystones as cards (tier, rarity frame, up to four mod glyphs), then the picked one: what it
+## does to your warband next to what it does to the enemies, the loot, the board and Send.
 func _build_expeditions() -> void:
 	var stones := _waystones()
-	var intro := UiKit.label("One trip through a PoE2 waystone. The waystone is used up.", UiKit.SMALL, Tiles.TEXT_DIM)
-	UiKit.tip(intro, UiKit.TIPS.expedition)
-	_body.add_child(intro)
 	if StrongholdRules.level(Stronghold.state, "war_table") < Stronghold.EXPEDITION_WAR_TABLE:
-		_body.add_child(UiKit.label("Expeditions open with the war table at level %d." % Stronghold.EXPEDITION_WAR_TABLE, UiKit.BODY, Tiles.WARN))
+		var lock := HBoxContainer.new()
+		lock.add_theme_constant_override("separation", 6)
+		lock.add_child(UiKit.icon(Tiles.LOCKED, 20))
+		lock.add_child(UiKit.icon(Tiles.WAR_TABLE, 28))
+		lock.add_child(UiKit.pips(StrongholdRules.level(Stronghold.state, "war_table"), Stronghold.EXPEDITION_WAR_TABLE, Tiles.WARN, -1, 10.0))
+		UiKit.tip(lock, "Expeditions open with the war table at level %d. %s" % [Stronghold.EXPEDITION_WAR_TABLE, UiKit.TIPS.expedition])
+		_body.add_child(lock)
 		return
 	if stones.is_empty():
-		var none := UiKit.label("No waystones yet. They drop in PoE2 maps: Ctrl+B one to bring it here.", UiKit.BODY, Tiles.TEXT_DIM)
-		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var none := HBoxContainer.new()
+		none.add_theme_constant_override("separation", 8)
+		none.add_child(UiKit.ghost(Vector2(72, 64), UiKit.icon(Tiles.WAYSTONE, 28, "", Color(1, 1, 1, 0.35)), Tiles.TEXT_DIM))
+		var hint := UiKit.label("%s on a waystone in PoE2" % ItemBridge.hotkey, UiKit.SMALL, Tiles.TEXT_DIM)
+		hint.size_flags_vertical = SIZE_SHRINK_CENTER
+		none.add_child(hint)
+		UiKit.tip(none, "No waystones yet. They drop in PoE2 maps: press %s on one to bring it here. %s" % [ItemBridge.hotkey, UiKit.TIPS.expedition])
 		_body.add_child(none)
 		return
 	if _waystone == "" or not Stronghold.state.armory.has(_waystone):
@@ -518,57 +666,129 @@ func _build_expeditions() -> void:
 	list.add_theme_constant_override("h_separation", 6)
 	list.add_theme_constant_override("v_separation", 6)
 	_body.add_child(list)
-	var group := ButtonGroup.new()
 	for stone in stones:
-		var b := UiKit.toggle("%s (tier %d)" % [stone.name, int(stone.get("tier", 0))], group, func() -> void:
-			_waystone = stone.id
-			_chosen.clear()
-			_manual = false
-			refresh())
-		b.button_pressed = stone.id == _waystone
-		b.add_theme_font_size_override("font_size", UiKit.SMALL)
-		list.add_child(b)
+		list.add_child(_waystone_card(stone))
 
 	var stone: Dictionary = Stronghold.state.armory[_waystone]
 	var trip := WorldRules.expedition(stone)
 	var title := HBoxContainer.new()
-	title.add_theme_constant_override("separation", 10)
+	title.add_theme_constant_override("separation", 8)
 	_body.add_child(title)
-	title.add_child(Tiles.icon_rect(WorldRules.KIND_ICONS.expedition, 40))
-	var titles := VBoxContainer.new()
-	titles.add_theme_constant_override("separation", 0)
-	titles.size_flags_horizontal = SIZE_EXPAND_FILL
-	title.add_child(titles)
-	titles.add_child(UiKit.short_label(trip.name, UiKit.LARGE))
-	titles.add_child(UiKit.label("Expedition tier %d, from a tier %d waystone" % [trip.tier, int(stone.get("tier", 0))], UiKit.SMALL, Tiles.TEXT_DIM))
+	var name_label := UiKit.short_label(str(stone.name), UiKit.LARGE, Tiles.RARITY_COLORS.get(stone.get("rarity", ""), Tiles.TEXT))
+	name_label.size_flags_horizontal = SIZE_EXPAND_FILL
+	name_label.mouse_filter = MOUSE_FILTER_PASS
+	name_label.tooltip_text = "Expedition tier %d, from a tier %d waystone. %s" % [trip.tier, int(stone.get("tier", 0)), UiKit.TIPS.expedition]
+	title.add_child(name_label)
 	var diff := Stronghold.difficulty(trip)
+	title.add_child(UiKit.danger_skulls(diff.word, 18))
 	title.add_child(UiKit.label(diff.word, UiKit.LARGE, UiKit.tone_color(diff.tone)))
 
-	# What the mods do, in one line; the mod texts are in the tooltip. Then the warband and Send, so the
-	# main action is visible without scrolling. Enemy details come last.
-	var effects := PackedStringArray()
+	# Versus: what the waystone does to your warband, next to what it does to the enemies.
 	var details := PackedStringArray()
 	for line in trip.lines:
 		details.append("%s\n  %s" % [line.text, line.effect])
+	var versus := HBoxContainer.new()
+	versus.add_theme_constant_override("separation", 6)
+	_body.add_child(versus)
+	var ours := _versus_side(Tiles.WARBAND, Tiles.GOLD)
+	var theirs := _versus_side(Vector2i(29, 6), Tiles.BAD.lightened(0.2))
+	versus.add_child(ours)
+	versus.add_child(theirs)
+	var loot_extra := 0.0
 	for entry in WorldRules.expedition_effects(trip):
-		effects.append(entry.text)
-	var summary := UiKit.label("The waystone: " + (", ".join(effects) if not effects.is_empty() else "no mods that change the trip") + ".",
-		UiKit.BODY, Tiles.TEXT)
-	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	UiKit.tip(summary, "\n".join(details) if not details.is_empty() else "No mods.")
-	_body.add_child(summary)
+		var key: String = entry.key
+		if key == "rarity":
+			loot_extra += float(entry.amount)
+			continue
+		var side: Container = ours.get_child(0) if key.begins_with("curse") else theirs.get_child(0)
+		var chip := HBoxContainer.new()
+		chip.add_theme_constant_override("separation", 2)
+		if key == "curse_res":
+			for element in ["fire", "cold", "lightning"]:
+				chip.add_child(UiKit.element_icon(element, 14))
+		elif key.begins_with("extra_"):
+			chip.add_child(UiKit.element_icon(key.trim_prefix("extra_"), 16))
+		else:
+			chip.add_child(UiKit.icon(EFFECT_ICONS.get(key, Tiles.UNKNOWN), 16))
+		var bad_for_you := true
+		var value := UiKit.label("%s%d%%" % ["-" if float(entry.amount) < 0.0 else "+", roundi(absf(float(entry.amount)) * (1.0 if key == "curse_res" else 100.0))],
+			UiKit.BODY, Tiles.WARN if bad_for_you else Tiles.GOOD)
+		value.size_flags_vertical = SIZE_SHRINK_CENTER
+		chip.add_child(value)
+		UiKit.tip(chip, str(entry.text).substr(0, 1).to_upper() + str(entry.text).substr(1) + ".")
+		side.add_child(chip)
+	for side in [ours, theirs]:
+		var flow: Container = side.get_child(0)
+		if flow.get_child_count() == 1:
+			flow.add_child(UiKit.label("=", UiKit.BODY, Tiles.TEXT_DIM))
+	UiKit.tip(versus, "\n".join(details) if not details.is_empty() else "No mods.")
+
 	var loot_row := HFlowContainer.new()
-	loot_row.add_theme_constant_override("h_separation", 6)
+	loot_row.add_theme_constant_override("h_separation", 12)
 	_body.add_child(loot_row)
-	loot_row.add_child(UiKit.label("Loot:", UiKit.SMALL, Tiles.TEXT_DIM))
 	for key in trip.loot:
-		loot_row.add_child(UiKit.tip(Tiles.icon_rect(Tiles.RESOURCE_ICONS[key], 18), key.capitalize()))
-		loot_row.add_child(UiKit.label("~%d" % trip.loot[key], UiKit.BODY))
+		loot_row.add_child(UiKit.icon_text(Tiles.RESOURCE_ICONS[key], "~%s" % UiKit.short(trip.loot[key]), Tiles.TEXT, 18, UiKit.BODY,
+			key.capitalize()))
+	if loot_extra > 0.0:
+		loot_row.add_child(UiKit.icon_text(Tiles.LOOT, "+%d%%" % roundi(loot_extra * 100.0), Tiles.GOOD, 18, UiKit.BODY,
+			"The waystone brings %d%% more loot." % roundi(loot_extra * 100.0)))
 	var stone_id := _waystone
 	_build_warband(trip, true, "Send %s through the waystone", func(members: Array) -> bool:
 		return Stronghold.send_expedition(stone_id, members).get("ok", false))
-	_body.add_child(UiKit.heading("Enemies"))
-	_build_enemy_info(trip)
+	_build_enemy_info(trip, false)
+
+
+## A waystone as a card: its icon and tier, a frame in its rarity color, up to four glyphs for its mods.
+## The picked one is lit.
+func _waystone_card(stone: Dictionary) -> Button:
+	var trip := WorldRules.expedition(stone)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 4)
+	col.add_child(top)
+	top.add_child(UiKit.icon(Tiles.WAYSTONE, 28))
+	top.add_child(UiKit.label(str(int(stone.get("tier", 0))), UiKit.HUGE, Tiles.TEXT))
+	var glyphs := HBoxContainer.new()
+	glyphs.add_theme_constant_override("separation", 2)
+	glyphs.custom_minimum_size = Vector2(0, 16)
+	col.add_child(glyphs)
+	for entry in WorldRules.expedition_effects(trip).slice(0, 4):
+		var key: String = entry.key
+		if key.begins_with("extra_"):
+			glyphs.add_child(UiKit.element_icon(key.trim_prefix("extra_"), 14))
+		elif key == "curse_res":
+			glyphs.add_child(UiKit.element_icon("fire", 14))
+		else:
+			glyphs.add_child(UiKit.icon(EFFECT_ICONS.get(key, Tiles.UNKNOWN), 14))
+	var card := UiKit.rich_button([col], func() -> void:
+		_waystone = stone.id
+		_chosen.clear()
+		_manual = false
+		refresh())
+	var picked: bool = stone.id == _waystone
+	var frame: Color = Tiles.RARITY_COLORS.get(stone.get("rarity", ""), Tiles.TEXT_DIM)
+	for state_name in ["normal", "hover", "pressed", "hover_pressed"]:
+		var style := UiKit.box(Tiles.BUTTON_SELECTED if picked else (Tiles.BUTTON_HOVER if state_name == "hover" else Tiles.BUTTON), 6, 0)
+		style.set_content_margin_all(8)
+		style.border_color = frame
+		style.set_border_width_all(3 if picked else 1)
+		card.add_theme_stylebox_override(state_name, style)
+	card.tooltip_text = "%s, tier %d\n%s" % [stone.name, int(stone.get("tier", 0)), "\n".join(PackedStringArray(
+		WorldRules.expedition_effects(trip).map(func(e: Dictionary) -> String: return str(e.text))))]
+	return card
+
+
+## One side of the versus strip: an icon for whose side it is, then the effects. The HFlow is child 0.
+func _versus_side(cell: Vector2i, tint: Color) -> PanelContainer:
+	var side := UiKit.panel(Color(Tiles.PANEL_LIGHT, 0.7), 6)
+	side.size_flags_horizontal = SIZE_EXPAND_FILL
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 10)
+	flow.add_theme_constant_override("v_separation", 4)
+	side.add_child(flow)
+	flow.add_child(UiKit.icon(cell, 22, "", tint))
+	return side
 
 
 # --- Reports ----------------------------------------------------------------------

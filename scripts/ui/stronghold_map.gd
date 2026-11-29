@@ -115,6 +115,7 @@ func _draw() -> void:
 			_label(cell + Vector2i(0, 0), "Walls", Tiles.TEXT, int(walls.level), StrongholdRules.max_level("walls"), 4.0)
 			_draw_build(walls, cell)
 			_draw_raid(cell)
+			_draw_aftermath(cell)
 			continue
 		var b: Dictionary = state.buildings[target]
 		_draw_building(b, target, cell)
@@ -178,6 +179,29 @@ func _draw_fire() -> void:
 		_small_text(Vector2(FIRE_CELL) * CELL + Vector2(CELL * 0.85, CELL * 0.05), "+%d" % (idle - 3), Tiles.TEXT_DIM)
 	if free_builders > 0:
 		_tile(FIRE_CELL, Tiles.BUILDER, Tiles.GOLD, Vector2(CELL * 0.62, CELL * 0.62), 0.38)
+
+
+## For an hour after an attack, the road outside the gate shows how it went: bones and a sack after the walls held,
+## rubble and a dark gate after the raiders broke in.
+const AFTERMATH_SECONDS := 3600.0
+const BONES := Vector2i(0, 15)
+const RUBBLE := Vector2i(2, 0)
+
+
+func _draw_aftermath(gate: Vector2i) -> void:
+	var report := Stronghold.last_defense()
+	if report.is_empty() or Stronghold.state.clock - float(report.at) > AFTERMATH_SECONDS or not Stronghold.state.raid.incoming.is_empty():
+		return
+	var road := Vector2i(gate.x, WALL_ROW + 1)
+	if report.outcome == "victory":
+		_tile(road, BONES, Color(Tiles.TEXT, 0.85), Vector2(-CELL * 0.55, CELL * 0.1), 0.55)
+		_tile(road, BONES, Color(Tiles.TEXT, 0.7), Vector2(CELL * 0.95, CELL * 0.35), 0.45)
+		_tile(road, Tiles.LOOT, Color.WHITE, Vector2(CELL * 0.55, -CELL * 0.05), 0.5)
+	else:
+		_tile(Vector2i(gate.x, WALL_ROW), GATE, Color(0.25, 0.12, 0.12, 0.85))
+		_tile(Vector2i(gate.x, WALL_ROW), RUBBLE, Color.WHITE, Vector2(-CELL * 0.6, CELL * 0.3), 0.7)
+		_tile(Vector2i(gate.x, WALL_ROW), RUBBLE, Color.WHITE, Vector2(CELL * 0.8, CELL * 0.35), 0.6)
+		_tile(road, RUBBLE, Color.WHITE, Vector2(0, -CELL * 0.1), 0.6)
 
 
 ## Raiders on the road outside the gate, closer as their time runs out, the walls' verdict shield by the gate,

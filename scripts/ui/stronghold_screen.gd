@@ -586,7 +586,7 @@ func _patients() -> void:
 		first.size_flags_vertical = SIZE_SHRINK_CENTER
 		row.add_child(first)
 		row.add_child(UiKit.icon(Tiles.WOUNDED, 18, f.wound.name, Tiles.BAD))
-		row.add_child(UiKit.icon(Tiles.BED if bed else Tiles.WAITING, 18,
+		row.add_child(UiKit.icon(Tiles.BED if bed else Tiles.TIME, 18,
 			"In a bed: heals %sx as fast." % String.num(float(ward.get("speed", 1.0)), 1).trim_suffix(".0") if bed
 			else "Waiting for a bed.", Color.WHITE if bed else Tiles.WARN))
 		var left := Stronghold.heal_seconds(f)
@@ -665,6 +665,7 @@ func _walls() -> void:
 		word.size_flags_vertical = SIZE_SHRINK_CENTER
 		head.add_child(word)
 		_body.add_child(_fuse(state))
+	_last_attack()
 	var past := int(raid.held) + int(raid.lost)
 	if past > 0:
 		var record := HBoxContainer.new()
@@ -675,6 +676,71 @@ func _walls() -> void:
 		record.add_child(UiKit.label(str(raid.lost), UiKit.SMALL, Tiles.TEXT))
 		UiKit.tip(record, "Attacks so far: %d defended, %d lost." % [raid.held, raid.lost])
 		_body.add_child(record)
+
+
+## The last attack where it happened: the shield (whole or split), where they came from and when, the gate's
+## life falling round by round with a broken heart where a defender went down, the faces, and what was won or
+## lost. Click it for the full report.
+func _last_attack() -> void:
+	var report := Stronghold.last_defense()
+	if report.is_empty():
+		return
+	var held: bool = report.outcome == "victory"
+	var card := UiKit.panel(Tiles.PANEL_LIGHT, 8)
+	card.mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			navigate.emit({"tab": "War Table", "reports": true}))
+	card.tooltip_text = "\n".join(PackedStringArray(report.get("notes", []))) + "\n\nClick for the full report."
+	_body.add_child(card)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 6)
+	column.mouse_filter = MOUSE_FILTER_IGNORE
+	card.add_child(column)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	column.add_child(head)
+	head.add_child(Glyph.make("shield", Vector2(24, 24), {"state": "whole" if held else "split"}))
+	var where := UiKit.short_label(str(report.get("location_name", "Raiders")), UiKit.BODY)
+	where.size_flags_horizontal = SIZE_EXPAND_FILL
+	head.add_child(where)
+	head.add_child(UiKit.label("held" if held else "broke in", UiKit.BODY, Tiles.GOOD if held else Tiles.BAD))
+	head.add_child(UiKit.label("%s ago" % UiKit.duration(Stronghold.state.clock - float(report.at)), UiKit.SMALL, Tiles.TEXT_DIM))
+	var track: Array = report.get("wall_track", [])
+	var downs := {}
+	for line in report.get("fighters", []):
+		if line.get("down", false) and int(line.get("down_round", 0)) > 0:
+			downs[int(line.down_round)] = true
+	if not track.is_empty():
+		var strip := Control.new()
+		var step := clampf(300.0 / track.size(), 4.0, 14.0)
+		strip.custom_minimum_size = Vector2(step * track.size(), 40)
+		strip.mouse_filter = MOUSE_FILTER_IGNORE
+		strip.draw.connect(func() -> void:
+			var h := 26.0
+			for i in track.size():
+				var life := float(track[i])
+				var color := Tiles.GOOD if life > 0.5 else (Tiles.WARN if life > 0.2 else Tiles.BAD)
+				var bar_h := maxf(h * life, 1.0)
+				strip.draw_rect(Rect2(i * step, 40.0 - bar_h, step - 1.0, bar_h), Color(color, 0.85))
+				if downs.has(i + 1):
+					Glyph.draw_tile(strip, Tiles.WOUNDED, Rect2(i * step + step / 2.0 - 6.0, 0.0, 12.0, 12.0)))
+		column.add_child(UiKit.tip(strip, "The gate's life, round by round. A broken heart marks a defender going down."))
+	var below := HBoxContainer.new()
+	below.add_theme_constant_override("separation", 6)
+	column.add_child(below)
+	for line in report.get("fighters", []):
+		var f: Dictionary = Stronghold.state.fighters.get(line.id, {})
+		if not f.is_empty():
+			below.add_child(UiKit.portrait(f, 24))
+	var gap := Control.new()
+	gap.size_flags_horizontal = SIZE_EXPAND_FILL
+	below.add_child(gap)
+	var amounts: Dictionary = report.get("loot", {}) if held else report.get("lost", {})
+	for key in amounts:
+		below.add_child(UiKit.icon_text(Tiles.RESOURCE_ICONS.get(key, Tiles.UNKNOWN), ("+%s" if held else "-%s") % UiKit.short(amounts[key]),
+			Tiles.GOOD if held else Tiles.WARN, 16, UiKit.SMALL))
+	UiKit._ignore_mouse(column)
 
 
 ## The rivals' anger as a fuse burning toward a bomb: one stretch per angry place (its kind on top), the rest
@@ -720,7 +786,7 @@ func _fuse(state: Dictionary) -> Control:
 	holder.add_child(row)
 	if quiet != "":
 		row.modulate.a = 0.45
-		var wait := UiKit.icon(Tiles.WAITING, 20)
+		var wait := UiKit.icon(Tiles.TIME, 20, "", Tiles.GOLD)
 		wait.size_flags_vertical = SIZE_SHRINK_END
 		holder.add_child(wait)
 		tip += "\n" + quiet

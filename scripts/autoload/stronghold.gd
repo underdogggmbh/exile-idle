@@ -569,6 +569,14 @@ func region_locked_reason(region: String) -> String:
 	return "To reach %s, %s." % [r.name, " and ".join(parts)] if not parts.is_empty() else ""
 
 
+## The report of the latest attack on the stronghold, or {}.
+func last_defense() -> Dictionary:
+	for report in state.reports:
+		if report.get("kind", "") == "defense":
+			return report
+	return {}
+
+
 ## Real seconds until a wound heals. A bed in the infirmary makes it heal faster.
 func heal_seconds(f: Dictionary) -> float:
 	if not Progression.is_wounded(f):
@@ -1639,6 +1647,7 @@ func _resolve_raid() -> void:
 		lines.append({
 			"id": f.id, "name": f.name, "dealt": summary.dealt, "taken": summary.taken, "kills": summary.kills,
 			"down": summary.down, "xp": roundi(xp), "levels": levels, "level": f.level, "wound": wound.get("name", ""),
+			"down_round": int(summary.get("down_round", 0)),
 		})
 
 	var notes: Array = result.notes.duplicate()
@@ -1661,6 +1670,8 @@ func _resolve_raid() -> void:
 	report.merge(_report_extras(result, place))
 	if not walls.is_empty():
 		report.walls_left = float(walls.life_left)
+		report.wall_track = walls.get("track", [])
+		report.rounds = int(result.rounds)
 	state.reports.push_front(report)
 	if state.reports.size() > MAX_REPORTS:
 		state.reports.resize(MAX_REPORTS)
